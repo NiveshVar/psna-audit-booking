@@ -42,9 +42,8 @@ export default defineConfig({
   plugins: [react(), auditoriaPwaVersionPlugin()],
 server: {
   host: '0.0.0.0',
-  allowedHosts: [
-    'keith-relative-prior-visual.trycloudflare.com',
-  ],
+  // Allow any Cloudflare quick-tunnel URL (optional mobile testing)
+  allowedHosts: ['.trycloudflare.com'],
   proxy: {
     '/api': {
       target: apiTarget,

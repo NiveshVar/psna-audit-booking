@@ -53,7 +53,7 @@ This **creates the `auditorium_db` database automatically** if it doesn't exist,
 
 > ⚠️ `db:init` recreates all tables. To protect real data, it refuses to run if the database already has users. To deliberately wipe and reset, run `npm run db:init -- --force`.
 
-## 4. Run
+## 4. Run (required)
 
 Run the backend and frontend in two terminals:
 
@@ -69,7 +69,7 @@ npm run dev        # App at http://localhost:5173
 
 The frontend forwards `/api` requests to `http://localhost:5000`, so it needs no `.env` of its own.
 
-## 5. First login
+## 5. First login (required)
 
 On first start the backend creates a default **Super Head** account:
 
@@ -77,6 +77,21 @@ On first start the backend creates a default **Super Head** account:
 - Password: `superhead123`
 
 Log in on the Super Head page. From there, create the Dean, Principal, Hall Admin, HOD and Technician accounts. Each of them then logs in with **their full email and password** (username shortcuts are not supported).
+
+## Optional: open it on a phone with a Cloudflare Tunnel
+
+Not required. Steps 1–4 (backend + frontend) are all you need to run the app on your computer. Use this only to try the app on a phone, or to install it as a PWA. Installing needs HTTPS, and the tunnel provides it.
+
+1. Install `cloudflared` (one time): https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/downloads/
+   - Windows: `winget install --id Cloudflare.cloudflared`
+2. Keep the backend and frontend running (step 4).
+3. In a third terminal:
+   ```bash
+   cloudflared tunnel --url http://localhost:5173
+   ```
+4. Open the `https://xxxx.trycloudflare.com` link it prints on your phone. To install the app, use **Add to Home screen** in the browser, or the install prompt in the app.
+
+The link changes every time you start the tunnel. No config changes are needed: the frontend and backend already accept any `*.trycloudflare.com` address.
 
 ## Project structure
 
