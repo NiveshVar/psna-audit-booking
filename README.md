@@ -20,15 +20,7 @@ cd backend && npm install
 cd ../frontend && npm install
 ```
 
-## 2. Create the database
-
-In `psql` or pgAdmin:
-
-```sql
-CREATE DATABASE auditorium_db;
-```
-
-## 3. Configure `backend/.env`
+## 2. Configure `backend/.env`
 
 Copy the example file:
 
@@ -43,23 +35,25 @@ Then edit `backend/.env`:
 |---|---|
 | `DB_HOST`, `DB_PORT` | `localhost`, `5432` |
 | `DB_USER`, `DB_PASSWORD` | Your local PostgreSQL username and password |
-| `DB_NAME` | `auditorium_db` (the database from step 2) |
+| `DB_NAME` | `auditorium_db` (created automatically in step 3) |
 | `JWT_SECRET` | Any long random string. To generate one: `node -e "console.log(require('crypto').randomBytes(48).toString('hex'))"` |
 | `SMTP_*` | Leave the Ethereal defaults: emails are simulated and preview links print in the console. To send real mail, use a Gmail App Password (instructions are in `.env.example`). |
 | `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` | Optional, only needed for push notifications. Generate with `npx web-push generate-vapid-keys`. |
 
 **Never commit `.env`.** It is already in `.gitignore`.
 
-## 4. Initialise the schema (first time only)
+## 3. Create the database and tables (first time only)
 
 ```bash
 cd backend
 npm run db:init
 ```
 
-> ⚠️ `db:init` **drops and recreates all tables**. Run it only on a fresh database.
+This **creates the `auditorium_db` database automatically** if it doesn't exist, then creates the tables and seeds the auditoriums and departments. You don't need to open pgAdmin.
 
-## 5. Run
+> ⚠️ `db:init` recreates all tables. To protect real data, it refuses to run if the database already has users. To deliberately wipe and reset, run `npm run db:init -- --force`.
+
+## 4. Run
 
 Run the backend and frontend in two terminals:
 
@@ -75,7 +69,7 @@ npm run dev        # App at http://localhost:5173
 
 The frontend forwards `/api` requests to `http://localhost:5000`, so it needs no `.env` of its own.
 
-## 6. First login
+## 5. First login
 
 On first start the backend creates a default **Super Head** account:
 

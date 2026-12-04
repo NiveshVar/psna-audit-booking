@@ -1,10 +1,52 @@
 const fs = require('fs');
 const path = require('path');
 const bcrypt = require('bcryptjs');
+const { Client } = require('pg');
 const pool = require('../config/db');
+
+// Create the target database if it does not exist yet (connects to the default 'postgres' DB)
+async function ensureDatabaseExists() {
+  const dbName = process.env.DB_NAME || 'auditorium_db';
+  const client = new Client({
+    host: process.env.DB_HOST || 'localhost',
+    port: parseInt(process.env.DB_PORT || '5432', 10),
+    user: process.env.DB_USER || 'postgres',
+    password: process.env.DB_PASSWORD || 'postgres',
+    database: process.env.DB_ADMIN_DATABASE || 'postgres',
+  });
+  await client.connect();
+  try {
+    const exists = await client.query('SELECT 1 FROM pg_database WHERE datname = $1', [dbName]);
+    if (exists.rowCount === 0) {
+      const safeName = '"' + dbName.replace(/"/g, '""') + '"';
+      await client.query(`CREATE DATABASE ${safeName}`);
+      console.log(`✅ Database "${dbName}" created.`);
+    } else {
+      console.log(`ℹ️ Database "${dbName}" already exists.`);
+    }
+  } finally {
+    await client.end();
+  }
+}
+
+// Refuse to wipe a database that already holds users, unless --force is passed
+async function assertSafeToReset() {
+  if (process.argv.includes('--force')) return;
+  const res = await pool.query("SELECT to_regclass('public.users') AS t");
+  if (!res.rows[0].t) return;
+  const count = await pool.query('SELECT COUNT(*)::int AS n FROM users');
+  if (count.rows[0].n > 0) {
+    console.error(`❌ The database already has ${count.rows[0].n} user(s). db:init would DELETE all data.`);
+    console.error('   To really reset it, run: npm run db:init -- --force');
+    process.exit(1);
+  }
+}
 
 async function initDb() {
   try {
+    await ensureDatabaseExists();
+    await assertSafeToReset();
+
     console.log('--- Initializing Database Schema ---');
     const schemaSql = fs.readFileSync(path.join(__dirname, 'schema.sql'), 'utf-8');
     await pool.query(schemaSql);
