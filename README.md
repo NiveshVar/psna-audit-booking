@@ -1,0 +1,102 @@
+# PSNA Auditorium Booking System
+
+A web app (also installable as a PWA) for booking college auditoriums. Each request goes through an approval chain: HOD → Principal → Dean → Hall Admin.
+
+- **Frontend:** React 19 + Vite + Tailwind (`frontend/`)
+- **Backend:** Node.js + Express + PostgreSQL (`backend/`)
+
+## Prerequisites
+
+- Node.js 20 or newer
+- PostgreSQL 14 or newer, running locally
+
+## 1. Clone and install
+
+```bash
+git clone https://github.com/NiveshVar/psna-audit-booking.git
+cd psna-audit-booking
+
+cd backend && npm install
+cd ../frontend && npm install
+```
+
+## 2. Create the database
+
+In `psql` or pgAdmin:
+
+```sql
+CREATE DATABASE auditorium_db;
+```
+
+## 3. Configure `backend/.env`
+
+Copy the example file:
+
+```bash
+cd backend
+cp .env.example .env        # Windows PowerShell: Copy-Item .env.example .env
+```
+
+Then edit `backend/.env`:
+
+| Variable | What to put |
+|---|---|
+| `DB_HOST`, `DB_PORT` | `localhost`, `5432` |
+| `DB_USER`, `DB_PASSWORD` | Your local PostgreSQL username and password |
+| `DB_NAME` | `auditorium_db` (the database from step 2) |
+| `JWT_SECRET` | Any long random string. To generate one: `node -e "console.log(require('crypto').randomBytes(48).toString('hex'))"` |
+| `SMTP_*` | Leave the Ethereal defaults: emails are simulated and preview links print in the console. To send real mail, use a Gmail App Password (instructions are in `.env.example`). |
+| `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` | Optional, only needed for push notifications. Generate with `npx web-push generate-vapid-keys`. |
+
+**Never commit `.env`.** It is already in `.gitignore`.
+
+## 4. Initialise the schema (first time only)
+
+```bash
+cd backend
+npm run db:init
+```
+
+> ⚠️ `db:init` **drops and recreates all tables**. Run it only on a fresh database.
+
+## 5. Run
+
+Run the backend and frontend in two terminals:
+
+```bash
+# Terminal 1
+cd backend
+npm run dev        # API at http://localhost:5000  (health check: /api/health)
+
+# Terminal 2
+cd frontend
+npm run dev        # App at http://localhost:5173
+```
+
+The frontend forwards `/api` requests to `http://localhost:5000`, so it needs no `.env` of its own.
+
+## 6. First login
+
+On first start the backend creates a default **Super Head** account:
+
+- Email: `superhead123@gmail.com`
+- Password: `superhead123`
+
+Log in on the Super Head page. From there, create the Dean, Principal, Hall Admin, HOD and Technician accounts. Each of them then logs in with **their full email and password** (username shortcuts are not supported).
+
+## Project structure
+
+```
+backend/
+  server.js              Express entry point
+  src/config/            DB, email, security config
+  src/controllers/       Route handlers
+  src/routes/            API routes
+  src/services/          Booking, email, notification, push logic
+  src/db/                schema.sql, initDb, autoMigrate, one-off scripts
+frontend/
+  src/components/        Pages and dashboards
+  src/context/           Booking and notification state
+  src/services/api.js    API client
+  public/                Images, PWA manifest, service worker
+```

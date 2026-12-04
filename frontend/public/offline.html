@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#234060" />
+    <title>Offline — PSNA Auditorium Booking System</title>
+    <style>
+      :root {
+        --brand: #234060;
+        --brand-dark: #182d44;
+        --surface: #f7f9fb;
+        --ink: #0f172a;
+        --muted: #475569;
+        --border: #e2e8f0;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        min-height: 100vh;
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Inter", sans-serif;
+        background: var(--surface);
+        color: var(--ink);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 1.25rem;
+      }
+      .card {
+        width: 100%;
+        max-width: 440px;
+        background: #ffffff;
+        border: 1px solid var(--border);
+        border-radius: 1.25rem;
+        padding: 2rem 1.75rem;
+        box-shadow: 0 12px 30px -12px rgba(15, 23, 42, 0.12);
+        text-align: center;
+      }
+      .badge {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.45rem;
+        padding: 0.3rem 0.75rem;
+        border-radius: 9999px;
+        background: #eef3f8;
+        color: var(--brand);
+        font-size: 0.72rem;
+        font-weight: 700;
+        letter-spacing: 0.04em;
+        text-transform: uppercase;
+        margin-bottom: 1.25rem;
+      }
+      .icon-wrap {
+        width: 64px;
+        height: 64px;
+        margin: 0 auto 1.1rem;
+        border-radius: 1rem;
+        background: linear-gradient(135deg, var(--brand), var(--brand-dark));
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        color: #ffffff;
+      }
+      h1 {
+        margin: 0 0 0.55rem;
+        font-size: 1.25rem;
+        font-weight: 700;
+        color: var(--ink);
+      }
+      p {
+        margin: 0 0 1.4rem;
+        font-size: 0.9rem;
+        line-height: 1.55;
+        color: var(--muted);
+      }
+      .btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 100%;
+        height: 44px;
+        border: none;
+        border-radius: 0.75rem;
+        background: var(--brand);
+        color: #ffffff;
+        font-size: 0.9rem;
+        font-weight: 600;
+        cursor: pointer;
+        transition: background-color 0.15s ease;
+      }
+      .btn:hover {
+        background: var(--brand-dark);
+      }
+      .meta {
+        margin-top: 1.25rem;
+        padding-top: 1rem;
+        border-top: 1px solid #edf2f7;
+        font-size: 0.75rem;
+        color: #64748b;
+      }
+    </style>
+  </head>
+  <body>
+    <main class="card" role="main">
+      <div class="badge">Network Offline</div>
+      <div style="margin: 0 auto 1.1rem; display: flex; justify-content: center;">
+        <img src="icons/icon-192.png" alt="PSNA Logo" width="64" height="64" style="border-radius: 1rem; object-fit: contain;" />
+      </div>
+      <h1>Connection Unavailable</h1>
+      <p>
+        PSNA Auditorium Booking System requires an active network connection to load live auditorium availability, approvals, and booking records.
+      </p>
+      <button type="button" class="btn" onclick="window.location.reload()">
+        Retry Connection
+      </button>
+      <div class="meta">
+        PSNA College of Engineering and Technology
+      </div>
+    </main>
+  </body>
+</html>

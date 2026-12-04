@@ -1,0 +1,117 @@
+const express = require('express');
+const cors = require('cors');
+const path = require('path');
+require('dotenv').config();
+
+const authRoutes = require('./src/routes/authRoutes');
+const auditoriumRoutes = require('./src/routes/auditoriumRoutes');
+const bookingRoutes = require('./src/routes/bookingRoutes');
+const deanRoutes = require('./src/routes/deanRoutes');
+const principalRoutes = require('./src/routes/principalRoutes');
+const adminRoutes = require('./src/routes/adminRoutes');
+const staffRoutes = require('./src/routes/staffRoutes');
+const superHeadRoutes = require('./src/routes/superHeadRoutes');
+const notificationRoutes = require('./src/routes/notificationRoutes');
+const pushRoutes = require('./src/routes/pushRoutes');
+const { startPushOutboxWorker } = require('./src/services/pushService');
+const { createCorsOptions, assertSecurityConfig } = require('./src/config/security');
+
+const app = express();
+const PORT = process.env.PORT || 5000;
+
+app.disable('x-powered-by');
+assertSecurityConfig();
+
+// Security Response Headers
+app.use((req, res, next) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('X-Frame-Options', 'DENY');
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+  next();
+});
+
+// Enable Strict CORS Policy
+app.use(cors(createCorsOptions()));
+
+// Body Parsers
+app.use(express.json());
+app.use(express.urlencoded({ extended: true }));
+
+// Serve Uploaded Event Posters Statically
+app.use('/uploads', express.static(path.join(__dirname, 'uploads')));
+
+// API Routes
+app.use('/api/auth', authRoutes);
+app.use('/api/auditoriums', auditoriumRoutes);
+app.use('/api/bookings', bookingRoutes);
+app.use('/api/dean', deanRoutes);
+app.use('/api/principal', principalRoutes);
+app.use('/api/admin', adminRoutes);
+app.use('/api/staff', staffRoutes);
+app.use('/api/super-head', superHeadRoutes);
+app.use('/api/notifications', notificationRoutes);
+app.use('/api/push', pushRoutes);
+
+// Health Check
+app.get('/api/health', (req, res) => {
+  res.status(200).json({
+    status: 'OK',
+    message: 'Auditorium Booking System Backend API is running smoothly.',
+    timestamp: new Date().toISOString(),
+  });
+});
+
+// 404 Handler
+app.use((req, res, next) => {
+  res.status(404).json({
+    success: false,
+    message: `API Route not found: ${req.method} ${req.originalUrl}`,
+  });
+});
+
+// Global Error Handler
+app.use((err, req, res, next) => {
+  console.error('Unhandled Error:', err);
+  res.status(err.status || 500).json({
+    success: false,
+    message: err.message || 'Internal Server Error',
+  });
+});
+
+const autoMigrate = require('./src/db/autoMigrate');
+const emailTransporter = require('./src/config/email');
+
+// Start Server
+if (process.env.NODE_ENV !== 'test') {
+  autoMigrate().then(() => {
+    startPushOutboxWorker(15000);
+    app.listen(PORT, () => {
+      console.log(`==================================================`);
+      console.log(`🚀 Auditorium Booking Backend running on port ${PORT}`);
+      console.log(`🌐 Health check: http://localhost:${PORT}/api/health`);
+      
+      const cfg = emailTransporter.getSanitizedConfigInfo();
+      if (cfg.isPlaceholder) {
+        console.log(`📧 [Email Status] Mode: Ethereal Simulation (Placeholder credentials in .env)`);
+        console.log(`   NOTE: Real email delivery requires valid SMTP_USER/PASS in backend/.env.`);
+      } else {
+        console.log(`📧 [Email Status] Configured SMTP: ${cfg.host}:${cfg.port} (User: ${cfg.user})`);
+        emailTransporter.verify().then(() => {
+          console.log(`✅ [Email Status] SMTP connection ready and authenticated successfully.`);
+        }).catch(err => {
+          console.warn(`⚠️ [Email Status] SMTP Verification Warning: ${err.diagnosticMessage || err.message}`);
+        });
+      }
+      console.log(`==================================================`);
+    });
+  }).catch((err) => {
+    console.error('Failed to run database auto-migration:', err);
+    app.listen(PORT, () => {
+      console.log(`🚀 Auditorium Booking Backend running on port ${PORT} (without migration)`);
+    });
+  });
+}
+
+// Backend server entrypoint
+module.exports = app;

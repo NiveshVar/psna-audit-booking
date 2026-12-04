@@ -1,0 +1,34 @@
+# Dependencies
+node_modules/
+
+# Environment / secrets
+.env
+.env.*
+!.env.example
+
+# Build output
+dist/
+dist-ssr/
+
+# Runtime uploads (user data)
+backend/uploads/*
+
+# Old duplicate frontend copy inside backend
+backend/frontend/
+
+# Logs
+*.log
+logs/
+
+# Editor / OS
+.vscode/*
+!.vscode/extensions.json
+.idea/
+.DS_Store
+Thumbs.db
+*.local
+
+# Personal one-off scripts (contain personal email addresses)
+backend/sendHiEmail.js
+backend/src/db/migrateSuperHead.js
+backend/src/db/setSuperHeadCredentials.js
