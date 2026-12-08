@@ -7,7 +7,7 @@ const {
   sanitizeBookingsForAdmin,
   sanitizePublicSchedules,
 } = require('../services/bookingService');
-const { notifyFinalConfirmation, notifyTechnicianAssignment, notifyBookingCancelled } = require('../services/emailService');
+const { notifyTechnicianAssignment, notifyBookingCancelled } = require('../services/emailService');
 const { emitBookingWorkflowNotificationsInTx } = require('../services/notificationService');
 const { flushOutboxAfterCommit } = require('../services/pushService');
 
@@ -30,7 +30,10 @@ const getPendingAdminBookings = async (req, res) => {
        LEFT JOIN users u_dean ON b.dean_id = u_dean.id
        LEFT JOIN users u_prin ON b.principal_id = u_prin.id
        WHERE b.status IN ('APPROVED_BY_DEAN', 'PENDING_ADMIN', 'ADMIN_CHECKING', 'ARRANGEMENTS_CHECKED')
-       ORDER BY b.created_at DESC`
+          OR (b.status = 'CONFIRMED'
+              AND b.event_date >= CURRENT_DATE
+              AND COALESCE(jsonb_array_length(b.allocated_technicians), 0) = 0)
+       ORDER BY b.event_date ASC, b.start_time ASC`
     );
 
     return res.status(200).json({
@@ -202,202 +205,125 @@ const updateArrangementCheck = async (req, res) => {
 /**
  * Admin Final Confirmation API with Row Locking & Double Booking Prevention
  */
+// Bookings the Hall Admin can (re)assign technicians to. Dean approval now confirms a booking;
+// older records may still sit in the retired intermediate statuses.
+const ASSIGNABLE_STATUSES = ['CONFIRMED', 'APPROVED_BY_DEAN', 'PENDING_ADMIN', 'ADMIN_CHECKING', 'ARRANGEMENTS_CHECKED'];
+
+/**
+ * Assign enrolled technicians to a confirmed booking (route name kept as /confirm for compatibility)
+ */
 const confirmBookingByAdmin = async (req, res) => {
   const client = await pool.connect();
   try {
     const { id } = req.params;
-    const { admin_remarks } = req.body;
     const adminId = req.user.userId;
 
-    // Fetch booking (support both numeric ID and booking_ref)
     const isNum = /^\d+$/.test(String(id).trim());
     const bookingRes = isNum
       ? await client.query('SELECT * FROM bookings WHERE id = $1', [parseInt(id, 10)])
       : await client.query('SELECT * FROM bookings WHERE booking_ref = $1', [String(id).trim()]);
-
     if (bookingRes.rows.length === 0) {
       return res.status(404).json({ success: false, message: 'Booking not found.' });
     }
-
     const booking = bookingRes.rows[0];
 
-    // Status Validation: Must be Dean Approved or undergoing Admin checking
-    if (!['APPROVED_BY_DEAN', 'PENDING_ADMIN', 'ADMIN_CHECKING', 'ARRANGEMENTS_CHECKED'].includes(booking.status)) {
+    if (!ASSIGNABLE_STATUSES.includes(booking.status)) {
       return res.status(400).json({
         success: false,
-        message: `Invalid action. Booking is in '${booking.status}' status, not 'APPROVED_BY_PRINCIPAL'.`,
+        message: 'Technicians can only be assigned to bookings the Dean has confirmed.',
       });
     }
+
+    // Resolve the selection against enrolled technician accounts (by id, then email)
+    const requested = Array.isArray(req.body.technicians)
+      ? req.body.technicians
+      : (Array.isArray(req.body.allocated_technicians) ? req.body.allocated_technicians : []);
+    const techRes = await client.query(
+      "SELECT id, full_name, email, phone_number, department FROM users WHERE role = 'TECHNICIAN'"
+    );
+    const resolved = [];
+    for (const t of requested) {
+      const match = techRes.rows.find(
+        (d) =>
+          (t?.id && Number(t.id) === Number(d.id)) ||
+          (t?.email && String(t.email).trim().toLowerCase() === String(d.email).toLowerCase())
+      );
+      if (match && !resolved.some((r) => r.id === match.id)) {
+        resolved.push({
+          id: match.id,
+          name: match.full_name,
+          phone: match.phone_number || '',
+          email: match.email,
+          role: t?.role || match.department || 'Technician',
+        });
+      }
+    }
+    if (resolved.length === 0) {
+      return res.status(400).json({
+        success: false,
+        message: 'Select at least one enrolled technician.',
+      });
+    }
+
+    const workerName = resolved.map((t) => t.name).filter(Boolean).join(', ');
+    const workerPhone = resolved.map((t) => t.phone).filter(Boolean).join(', ');
+    const remarks = (req.body.admin_remarks || '').trim() || booking.admin_remarks || null;
 
     await client.query('BEGIN');
-
-    // Acquire row-level lock on Auditorium table to prevent concurrent duplicate confirmations
-    await client.query('SELECT id FROM auditoriums WHERE id = $1 FOR UPDATE', [booking.auditorium_id]);
-
-    // Check PostgreSQL for any already CONFIRMED overlapping bookings
-    const clashRes = await client.query(
-      `SELECT id, booking_ref, event_name, department, start_time, end_time
-       FROM bookings
-       WHERE auditorium_id = $1
-         AND event_date = $2
-         AND status = 'CONFIRMED'
-         AND id != $3
-         AND (start_time < $5::time AND end_time > $4::time)`,
-      [booking.auditorium_id, booking.event_date, booking.id, booking.start_time, booking.end_time]
-    );
-
-    if (clashRes.rows.length > 0) {
-      await client.query('ROLLBACK');
-      const conflict = clashRes.rows[0];
-      return res.status(409).json({
-        success: false,
-        message: `Double Booking Prevented! Another confirmed booking (${conflict.booking_ref} - '${conflict.event_name}') exists for the same auditorium and overlapping time slot (${conflict.start_time} - ${conflict.end_time}).`,
-        conflict,
-      });
-    }
-
-    // Extract technicians and remarks
-    const finalRemarks = admin_remarks || booking.admin_remarks || 'Confirmed by Admin after final availability and arrangement check.';
-    const techniciansList = Array.isArray(req.body.technicians) 
-      ? req.body.technicians 
-      : (Array.isArray(req.body.allocated_technicians) ? req.body.allocated_technicians : []);
-    
-    const workerName = req.body.allocated_worker_name || (techniciansList.length > 0 ? techniciansList.map(t => t.name).filter(Boolean).join(', ') : null);
-    const workerPhone = req.body.allocated_worker_phone || (techniciansList.length > 0 ? techniciansList.map(t => t.phone).filter(Boolean).join(', ') : null);
-
     await client.query(
-      `UPDATE bookings 
-       SET status = 'CONFIRMED', 
-           admin_remarks = $1, 
-           admin_id = $2, 
+      `UPDATE bookings
+       SET status = 'CONFIRMED',
+           admin_remarks = $1,
+           admin_id = $2,
            allocated_technicians = $3::jsonb,
            allocated_worker_name = $4,
            allocated_worker_phone = $5,
-           admin_action_at = NOW(), 
+           admin_action_at = NOW(),
            updated_at = NOW()
        WHERE id = $6`,
-      [finalRemarks, adminId, JSON.stringify(techniciansList), workerName, workerPhone, booking.id]
+      [remarks, adminId, JSON.stringify(resolved), workerName, workerPhone, booking.id]
     );
 
     const historyId = await logHistory(client, {
       booking_id: booking.id,
       action_by: adminId,
       action_role: req.user.role,
-      action_name: 'CONFIRMED',
+      action_name: 'TECHNICIANS_ASSIGNED',
       previous_status: booking.status,
       new_status: 'CONFIRMED',
-      comments_or_reason: finalRemarks,
+      comments_or_reason: `Technicians assigned: ${workerName}`,
     });
 
     const outboxIds = await emitBookingWorkflowNotificationsInTx(client, {
-      booking: {
-        ...booking,
-        status: 'CONFIRMED',
-        admin_id: adminId,
-        allocated_technicians: techniciansList,
-        allocated_worker_name: workerName,
-        allocated_worker_phone: workerPhone,
-      },
-      eventType: 'BOOKING_CONFIRMED',
+      booking: { ...booking, status: 'CONFIRMED', allocated_technicians: resolved },
+      eventType: 'TECHNICIANS_ASSIGNED',
       historyId,
     });
 
     await client.query('COMMIT');
     flushOutboxAfterCommit(outboxIds);
 
-    // Send final confirmation emails to HOD, Dean, Principal & Technician asynchronously (non-blocking)
-    getBookingDetailsWithHistory(booking.id).then(async (fullDetails) => {
-      if (fullDetails) {
-        let deanEmail = fullDetails.dean_email;
-        if (!deanEmail) {
-          const deans = await getEmailsByRole('DEAN');
-          if (deans.length > 0) deanEmail = deans[0];
+    // Email each assigned technician (non-blocking)
+    getBookingDetailsWithHistory(booking.id)
+      .then(async (fullDetails) => {
+        if (!fullDetails) return;
+        for (const tech of resolved) {
+          if (tech.email) await notifyTechnicianAssignment(fullDetails, tech);
         }
-        let principalEmail = fullDetails.principal_email;
-        if (!principalEmail) {
-          const principals = await getEmailsByRole('PRINCIPAL');
-          if (principals.length > 0) principalEmail = principals[0];
-        }
-        notifyFinalConfirmation(
-          fullDetails,
-          fullDetails.hod_email,
-          deanEmail,
-          principalEmail
-        ).catch(e => console.warn('Email notice warning:', e.message));
+      })
+      .catch((e) => console.warn('⚠️ Technician assignment email warning:', e.message));
 
-        // Dispatch Technician Assignment Email Notification
-        try {
-          const techUsersRes = await pool.query(
-            "SELECT full_name AS name, email, phone_number AS phone FROM users WHERE role = 'TECHNICIAN'"
-          );
-          const dbTechs = techUsersRes.rows || [];
-
-          let assignedTechsToNotify = [];
-
-          if (techniciansList && techniciansList.length > 0) {
-            for (const t of techniciansList) {
-              if (!t.name && !t.phone && !t.email) continue;
-              let matchedTech = dbTechs.find(d => 
-                (t.email && d.email.toLowerCase() === t.email.toLowerCase()) ||
-                (t.name && d.name.toLowerCase().includes(t.name.toLowerCase())) ||
-                (t.phone && d.phone && d.phone.replace(/\D/g,'') === t.phone.replace(/\D/g,''))
-              );
-              assignedTechsToNotify.push({
-                name: t.name || matchedTech?.name || 'Assigned Technician',
-                email: t.email || matchedTech?.email || null,
-                phone: t.phone || matchedTech?.phone || null,
-              });
-            }
-          } else if (workerName) {
-            const names = workerName.split(',').map(s => s.trim()).filter(Boolean);
-            for (const n of names) {
-              let matchedTech = dbTechs.find(d => d.name.toLowerCase().includes(n.toLowerCase()));
-              assignedTechsToNotify.push({
-                name: n,
-                email: matchedTech?.email || null,
-                phone: matchedTech?.phone || null,
-              });
-            }
-          }
-
-          if (assignedTechsToNotify.length === 0) {
-            const dbDefaultTech = dbTechs.length > 0 ? dbTechs[0] : { name: 'Ganesh Kumar', email: 'ganesh@psnacet.edu.in' };
-            assignedTechsToNotify.push(dbDefaultTech);
-          }
-
-          for (const techToNotify of assignedTechsToNotify) {
-            if (!techToNotify.email && techToNotify.name) {
-              const matched = dbTechs.find(d => d.name.toLowerCase().includes(techToNotify.name.toLowerCase()));
-              if (matched) techToNotify.email = matched.email;
-            }
-            if (!techToNotify.email && dbTechs.length > 0) {
-              techToNotify.email = dbTechs[0].email;
-            }
-            if (techToNotify.email) {
-              await notifyTechnicianAssignment(fullDetails, techToNotify);
-            }
-          }
-        } catch (techNotifyErr) {
-          console.warn('⚠️ Technician assignment email warning:', techNotifyErr.message);
-        }
-      }
-    }).catch(e => console.warn('Email notice warning:', e.message));
-
-    const confirmedBooking = await getBookingDetailsWithHistory(id);
-
+    const updated = await getBookingDetailsWithHistory(booking.id);
     return res.status(200).json({
       success: true,
-      message: 'Booking officially CONFIRMED! Final confirmation notifications dispatched.',
+      message: 'Technicians assigned.',
       status: 'CONFIRMED',
-      booking: sanitizeBookingForAdmin(confirmedBooking),
+      booking: sanitizeBookingForAdmin(updated),
     });
   } catch (error) {
-    await client.query('ROLLBACK');
-    console.error('confirmBookingByAdmin error:', error);
-    return res.status(500).json({
-      success: false,
-      message: 'Internal server error confirming booking.',
-    });
+    await client.query('ROLLBACK').catch(() => {});
+    console.error('assignTechnicians error:', error);
+    return res.status(500).json({ success: false, message: 'Internal server error assigning technicians.' });
   } finally {
     client.release();
   }

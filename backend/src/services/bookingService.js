@@ -127,8 +127,11 @@ function sanitizeBooking(b) {
       clone.poster_url = `/api/bookings/${clone.id}/poster`;
     }
   }
+  // Signed letters are private: never ship the file bytes in list/detail payloads, only a flag + URL
+  clone.has_letter = Boolean(clone.has_letter || clone.letter_mimetype || (clone.letter_data && clone.letter_data.length));
   delete clone.poster_data;
   delete clone.poster_mimetype;
+  delete clone.letter_data;
   return clone;
 }
 
@@ -211,6 +214,10 @@ function buildSafeBaseBooking(raw) {
     arrangements_checked: b.arrangements_checked,
     arrangements_checked_at: b.arrangements_checked_at,
     poster_url: b.poster_url || null,
+    has_poster: Boolean(b.poster_url),
+    has_letter: Boolean(b.has_letter),
+    letter_filename: b.has_letter ? (b.letter_filename || null) : null,
+    letter_url: b.has_letter ? `/api/bookings/${b.id}/letter` : null,
     created_at: b.created_at,
     updated_at: b.updated_at,
   };
@@ -357,6 +364,9 @@ function sanitizeOverallBookingForUser(b, user = {}) {
   const role = String(user?.role || '').toUpperCase();
   if (role === 'ADMIN' || role === 'AUDITORIUM HEAD') {
     return sanitizeBookingForAdmin(b);
+  }
+  if (role === 'PRINCIPAL' || role === 'MANAGEMENT' || role === 'DEAN') {
+    return sanitizeBookingForPrincipal(b);
   }
   const sameUser = b.hod_id && user?.userId && Number(b.hod_id) === Number(user.userId);
   const sameDept =

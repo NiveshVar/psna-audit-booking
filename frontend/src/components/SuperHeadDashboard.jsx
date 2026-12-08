@@ -3,11 +3,11 @@ import { useNavigate } from 'react-router-dom'
 import { syncDepartmentsFromDb } from '../data/departments'
 import { syncStaffFromDb } from '../data/mockData'
 import api from '../services/api'
-import { useBooking } from '../context/BookingContext'
-import { SUPER_HEAD_STORAGE_KEY } from './SuperHeadLoginPage'
+import { useBooking, STORAGE_KEYS } from '../context/BookingContext'
 import NotificationBell from './NotificationBell'
 import {
   ShieldCheck,
+  LayoutDashboard,
   Building2,
   Wrench,
   Pencil,
@@ -84,6 +84,8 @@ const STANDARD_AUDITORIUMS = [
   },
 ]
 
+const SUPER_HEAD_STORAGE_KEY = STORAGE_KEYS.SUPER_HEAD_SESSION
+
 export default function SuperHeadDashboard() {
   const navigate = useNavigate()
   const { refreshStaffData, refreshAuditoriums, currentUser, logout } = useBooking()
@@ -96,12 +98,12 @@ export default function SuperHeadDashboard() {
     } catch {
       // Ignore
     }
-    return currentUser?.role === 'SUPER_HEAD' ? currentUser : null
+    return ['ADMIN', 'SUPER_HEAD'].includes(currentUser?.role) ? currentUser : null
   })
 
   useEffect(() => {
     if (!currentUser && !localStorage.getItem(SUPER_HEAD_STORAGE_KEY)) {
-      navigate('/super-head-login', { replace: true })
+      navigate('/login', { replace: true })
     }
   }, [currentUser, navigate])
 
@@ -111,6 +113,7 @@ export default function SuperHeadDashboard() {
   const [principalData, setPrincipalData] = useState(null)
   const [hallAdminData, setHallAdminData] = useState(null)
   const [techniciansList, setTechniciansList] = useState([])
+  const [managementList, setManagementList] = useState([])
   const [auditoriumsData, setAuditoriumsData] = useState([])
   const [isLoading, setIsLoading] = useState(true)
   const [apiError, setApiError] = useState(null)
@@ -200,6 +203,7 @@ export default function SuperHeadDashboard() {
           (Array.isArray(res.hall_admins) && res.hall_admins.length > 0 ? res.hall_admins[0] : null)
         setHallAdminData(singleAdmin || null)
         setTechniciansList(res.technicians || [])
+        setManagementList(res.management || [])
 
         if (res.departments) syncDepartmentsFromDb(res.departments)
         syncStaffFromDb({
@@ -390,7 +394,7 @@ export default function SuperHeadDashboard() {
   const handleSignOut = () => {
     logout()
     setSession(null)
-    navigate('/super-head-login', { replace: true })
+    navigate('/login', { replace: true })
   }
 
   const handleInlineChange = (key, field, value) => {
@@ -416,7 +420,7 @@ export default function SuperHeadDashboard() {
     const phoneToSave = (customPhone !== undefined ? customPhone : inputState.phone || '').trim()
 
     if (!emailToSave || !emailToSave.includes('@')) {
-      setFormError('Please enter a valid HOD Institutional Email.')
+      setFormError('Please enter a valid department email.')
       return
     }
     if (passwordToSave && passwordToSave.length < 8) {
@@ -436,7 +440,7 @@ export default function SuperHeadDashboard() {
       })
 
       if (res && res.success) {
-        triggerToast(`Department of ${dept.code} HOD account saved in PostgreSQL.`)
+        triggerToast(`Department of ${dept.code} account saved.`)
         setEditingItem(null)
         setInlineInputs((prev) => {
           const next = { ...prev }
@@ -446,7 +450,7 @@ export default function SuperHeadDashboard() {
         await fetchStaffFromDb()
       }
     } catch (err) {
-      setFormError(err.message || 'Error saving HOD to PostgreSQL database.')
+      setFormError(err.message || 'Could not save the department account.')
     } finally {
       setIsSubmitting(false)
     }
@@ -752,8 +756,13 @@ export default function SuperHeadDashboard() {
   }
 
   // 5. CREATE NEW TECHNICIAN IN POSTGRESQL
-  const handleAddTechnician = async (customName, customEmail, customPhone) => {
+  const handleAddTechnician = async (customName, customEmail, customPhone, customPassword = '') => {
     setFormError('')
+    const techPassword = (customPassword || '').trim()
+    if (techPassword.length < 8) {
+      setFormError('Set a password of at least 8 characters so the technician can sign in.')
+      return
+    }
     const nameToSave = (customName || '').trim()
     const emailToSave = (customEmail || '').trim().toLowerCase()
     const phoneToSave = (customPhone || '').trim()
@@ -786,10 +795,11 @@ export default function SuperHeadDashboard() {
         phone: phoneToSave,
         technician_phone: phoneToSave,
         designation: 'Auditorium Controller / Technician',
+        password: techPassword,
       })
 
       if (res && res.success) {
-        triggerToast(`New Technician "${nameToSave}" created successfully in PostgreSQL.`)
+        triggerToast(`Technician "${nameToSave}" added.`)
         setEditingItem(null)
         await fetchStaffFromDb()
       }
@@ -801,8 +811,13 @@ export default function SuperHeadDashboard() {
   }
 
   // 5B. EDIT / SAVE EXISTING TECHNICIAN TO POSTGRESQL
-  const handleSaveTechnician = async (techId, customName, customEmail, customPhone) => {
+  const handleSaveTechnician = async (techId, customName, customEmail, customPhone, customPassword = '') => {
     setFormError('')
+    const techPassword = (customPassword || '').trim()
+    if (techPassword && techPassword.length < 8) {
+      setFormError('Password must be at least 8 characters long.')
+      return
+    }
     const nameToSave = (customName || '').trim()
     const emailToSave = (customEmail || '').trim().toLowerCase()
     const phoneToSave = (customPhone || '').trim()
@@ -836,10 +851,11 @@ export default function SuperHeadDashboard() {
         phone: phoneToSave,
         technician_phone: phoneToSave,
         designation: 'Auditorium Controller / Technician',
+        ...(techPassword ? { password: techPassword } : {}),
       })
 
       if (res && res.success) {
-        triggerToast(`Technician "${nameToSave}" updated successfully in PostgreSQL.`)
+        triggerToast(`Technician "${nameToSave}" updated.`)
         setEditingItem(null)
         await fetchStaffFromDb()
       }
@@ -861,7 +877,7 @@ export default function SuperHeadDashboard() {
     setSelectedDeptCode(firstEmptyDept ? firstEmptyDept.code : departmentsList[0]?.code || '')
     setEditingItem({
       type: 'ADD_HOD',
-      title: 'Add Department HOD',
+      title: 'Add Department Account',
       subtitle: 'Assign Department Email, Mobile & Password in PostgreSQL',
     })
   }
@@ -924,6 +940,51 @@ export default function SuperHeadDashboard() {
     })
   }
 
+  // Management accounts (book halls and view all bookings)
+  const handleSaveManagement = async (existingId, name, email, phone, password) => {
+    setFormError('')
+    const cleanPassword = (password || '').trim()
+    if (!existingId && cleanPassword.length < 8) {
+      setFormError('Set a password of at least 8 characters.')
+      return
+    }
+    setIsSubmitting(true)
+    try {
+      const payload = { name: (name || '').trim(), email: (email || '').trim().toLowerCase(), phone: (phone || '').trim() }
+      if (cleanPassword) payload.password = cleanPassword
+      const res = existingId
+        ? await api.staff.saveManagement({ id: existingId, ...payload })
+        : await api.staff.addManagement(payload)
+      if (res && res.success) {
+        triggerToast(existingId ? `Management account "${payload.name}" updated.` : `Management account "${payload.name}" added.`)
+        setEditingItem(null)
+        await fetchStaffFromDb()
+      }
+    } catch (err) {
+      setFormError(err.message || 'Could not save the Management account.')
+    } finally {
+      setIsSubmitting(false)
+    }
+  }
+
+  const openAddManagementModal = () => {
+    setFormError('')
+    setFormName('')
+    setFormEmail('')
+    setFormPhone('')
+    setFormPassword('')
+    setEditingItem({ type: 'ADD_MANAGEMENT', title: 'Add Management Account', subtitle: 'Can book halls and view all bookings' })
+  }
+
+  const openEditManagementModal = (account) => {
+    setFormError('')
+    setFormName(account?.name || '')
+    setFormEmail(account?.email || '')
+    setFormPhone(account?.phone || '')
+    setFormPassword('')
+    setEditingItem({ type: 'MANAGEMENT', data: account, title: `Edit ${account?.name || 'Management Account'}`, subtitle: 'Leave the password blank to keep it unchanged' })
+  }
+
   const openAddAuditoriumModal = () => {
     setFormError('')
     setFormName('')
@@ -945,7 +1006,7 @@ export default function SuperHeadDashboard() {
         type: 'HOD',
         data,
         title: `Edit Department of ${data.code}`,
-        subtitle: `${data.name} · Update HOD Email, Mobile & Password`,
+        subtitle: `${data.name} · Update email, mobile & password`,
       })
       setFormName('')
       setFormEmail(data.hod_email || data.email || '')
@@ -1028,11 +1089,11 @@ export default function SuperHeadDashboard() {
         return
       }
       if (chosenDept.hod_email) {
-        setFormError('This department already has an HOD account. Please use Edit to update it.')
+        setFormError('This department already has an account. Use Edit to update it.')
         return
       }
       if (!formPassword.trim()) {
-        setFormError('Please enter a Password for the HOD account.')
+        setFormError('Please enter a password for the department account.')
         return
       }
       await handleSaveHod(chosenDept, formEmail, formPassword, formPhone)
@@ -1043,7 +1104,11 @@ export default function SuperHeadDashboard() {
     } else if (editingItem.type === 'ADD_HALL_ADMIN') {
       await handleAddHallAdmin(formName, formEmail, formPassword, formPhone)
     } else if (editingItem.type === 'ADD_TECHNICIAN') {
-      await handleAddTechnician(formName, formEmail, formPhone)
+      await handleAddTechnician(formName, formEmail, formPhone, formPassword)
+    } else if (editingItem.type === 'ADD_MANAGEMENT') {
+      await handleSaveManagement(null, formName, formEmail, formPhone, formPassword)
+    } else if (editingItem.type === 'MANAGEMENT') {
+      await handleSaveManagement(editingItem.data.id, formName, formEmail, formPhone, formPassword)
     } else if (editingItem.type === 'HOD') {
       await handleSaveHod(editingItem.data, formEmail, formPassword, formPhone)
     } else if (editingItem.type === 'DEAN') {
@@ -1053,7 +1118,7 @@ export default function SuperHeadDashboard() {
     } else if (editingItem.type === 'HALL_ADMIN') {
       await handleSaveHallAdmin(formName, formEmail, formPassword, formPhone)
     } else if (editingItem.type === 'TECHNICIAN') {
-      await handleSaveTechnician(editingItem.data.id, formName, formEmail, formPhone)
+      await handleSaveTechnician(editingItem.data.id, formName, formEmail, formPhone, formPassword)
     } else if (editingItem.type === 'AUDITORIUM') {
       const audId = editingItem.data.id || editingItem.data.auditorium_id
       await handleSaveAuditoriumDetails(audId, {
@@ -1096,7 +1161,8 @@ export default function SuperHeadDashboard() {
 
   const tabItems = [
     { value: 'AUTHORITIES', label: 'Authorities', icon: Landmark, count: authoritiesCount },
-    { value: 'HOD', label: 'Departments & HODs', count: departmentsList.length || 12 },
+    { value: 'HOD', label: 'Departments', count: departmentsList.length || 12 },
+    { value: 'MANAGEMENT', label: 'Management', icon: Users, count: managementList.length },
     { value: 'TECHNICIANS', label: 'Technicians', icon: Wrench, count: techniciansList.length },
     { value: 'AUDITORIUM', label: 'Auditoriums', icon: Building2, count: venuesList.length },
     { value: 'TIMINGS', label: 'Session Timings', icon: Clock },
@@ -1113,11 +1179,15 @@ export default function SuperHeadDashboard() {
       {/* Top Portal Header */}
       <PortalHeader
         brandTitle="PSNA Auditorium"
-        portalBadge="Super Head"
-        onBrandClick={() => setActiveTab('AUTHORITIES')}
-        userName={session.name || 'Super Head'}
-        userRole="System Governance"
-        userAvatarLetter={(session.name || 'S')[0]}
+        portalBadge="Hall Admin"
+        onBrandClick={() => navigate('/profile')}
+        navItems={[
+          { key: 'dashboard', label: 'Dashboard', icon: LayoutDashboard, onClick: () => navigate('/profile') },
+          { key: 'admin', label: 'Administration', icon: ShieldCheck, active: true, onClick: () => setActiveTab('AUTHORITIES') },
+        ]}
+        userName={session.name || 'Hall Admin'}
+        userRole="Hall Admin"
+        userAvatarLetter={(session.name || 'H')[0]}
         onSignOut={handleSignOut}
         rightActions={
           <div className="flex items-center gap-2">
@@ -1163,10 +1233,10 @@ export default function SuperHeadDashboard() {
 
         {/* Institutional Overview Header + KPI Strip */}
         <PageHeader
-          eyebrow="System Governance"
+          eyebrow="Administration"
           eyebrowIcon={ShieldCheck}
-          title="Staff, Venues & Session Management"
-          description="Manage institutional authorities, department HODs, technical staff, auditorium inventory, and booking session windows."
+          title="Accounts, Halls & Sessions"
+          description="Manage sign-in accounts, technicians, auditoriums and session timings."
           actions={
             <Button variant="primary" onClick={openAddAuditoriumModal}>
               <Plus className="w-4 h-4" />
@@ -1178,14 +1248,14 @@ export default function SuperHeadDashboard() {
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
           <MetricCard
             accent
-            label="Department HODs"
+            label="Department accounts"
             value={`${assignedHodsCount}/${departmentsList.length || 12}`}
             helper="Active department accounts"
             icon={Users}
             onClick={() => setActiveTab('HOD')}
           />
           <MetricCard
-            label="Approval Authorities"
+            label="Authorities"
             value={`${authoritiesCount}/3`}
             helper="Principal · Dean · Hall Admin"
             icon={Landmark}
@@ -1599,6 +1669,64 @@ export default function SuperHeadDashboard() {
           </Card>
         )}
 
+        {activeTab === 'MANAGEMENT' && (
+          <Card className="p-5 sm:p-6 space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-[#EDF2F7]">
+              <div>
+                <h2 className="text-base sm:text-lg font-bold text-[#0F172A] tracking-tight">Management Accounts</h2>
+                <p className="text-xs text-[#475569] mt-0.5">
+                  Management can book halls, view every booking and read reports forwarded by the Dean.
+                </p>
+              </div>
+              <Button variant="primary" size="sm" onClick={openAddManagementModal} className="w-fit">
+                <Plus className="w-3.5 h-3.5" />
+                <span>Add Account</span>
+              </Button>
+            </div>
+            {managementList.length > 0 ? (
+              <TableContainer>
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>Name</TableHead>
+                      <TableHead>Email</TableHead>
+                      <TableHead>Phone</TableHead>
+                      <TableHead className="text-right">Action</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {managementList.map((m) => (
+                      <TableRow key={m.id}>
+                        <TableCell className="font-semibold text-[#0F172A] whitespace-nowrap">{m.name}</TableCell>
+                        <TableCell className="font-mono text-xs text-[#1E293B] whitespace-nowrap">{m.email}</TableCell>
+                        <TableCell className="font-mono text-xs text-[#475569] tabular-nums whitespace-nowrap">{m.phone || 'Not set'}</TableCell>
+                        <TableCell className="text-right whitespace-nowrap">
+                          <Button variant="outline" size="xs" onClick={() => openEditManagementModal(m)}>
+                            <Pencil className="w-3 h-3" />
+                            <span>Edit</span>
+                          </Button>
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </TableContainer>
+            ) : (
+              <EmptyState
+                icon={Users}
+                title="No Management accounts yet"
+                description="Add an account for each member of the management who should be able to book and view bookings."
+                action={
+                  <Button variant="primary" size="sm" onClick={openAddManagementModal}>
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>Add Account</span>
+                  </Button>
+                }
+              />
+            )}
+          </Card>
+        )}
+
         {/* 3. HOD MANAGEMENT TABLE */}
         {activeTab === 'HOD' && (
           <Card className="p-5 sm:p-6 space-y-4">
@@ -1636,7 +1764,7 @@ export default function SuperHeadDashboard() {
 
                 <Button variant="primary" size="sm" onClick={openAddHodModal} className="shrink-0">
                   <Plus className="w-3.5 h-3.5" />
-                  <span>Add HOD</span>
+                  <span>Add Department</span>
                 </Button>
               </div>
             </div>
@@ -1646,7 +1774,7 @@ export default function SuperHeadDashboard() {
                 <TableHeader>
                   <TableRow>
                     <TableHead>Department</TableHead>
-                    <TableHead>HOD Email</TableHead>
+                    <TableHead>Login Email</TableHead>
                     <TableHead>Phone</TableHead>
                     <TableHead className="text-center">Status</TableHead>
                     <TableHead className="text-right">Action</TableHead>
@@ -2051,7 +2179,7 @@ export default function SuperHeadDashboard() {
           <div className="space-y-4">
             <Badge variant="brand">
               {editingItem.type === 'ADD_HOD'
-                ? 'New HOD Assignment'
+                ? 'New Department Account'
                 : editingItem.type === 'ADD_DEAN'
                 ? 'New Dean Account'
                 : editingItem.type === 'ADD_PRINCIPAL'
@@ -2105,7 +2233,7 @@ export default function SuperHeadDashboard() {
                         <div className="mt-2.5 p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs font-medium space-y-0.5">
                           <p className="font-semibold flex items-center gap-1.5">
                             <AlertCircle className="w-3.5 h-3.5 text-amber-700 shrink-0" />
-                            <span>Department already has an HOD account.</span>
+                            <span>Department already has an account.</span>
                           </p>
                           <p className="text-[11px] text-amber-800">
                             Department of {chosen.code} ({chosen.hod_email}).
@@ -2251,7 +2379,7 @@ export default function SuperHeadDashboard() {
                   <div>
                     <label className={labelFieldClass}>
                       {editingItem.type === 'ADD_HOD' || editingItem.type === 'HOD'
-                        ? 'HOD Email'
+                        ? 'Department Email'
                         : editingItem.type === 'ADD_DEAN' || editingItem.type === 'DEAN'
                         ? 'Dean Email'
                         : editingItem.type === 'ADD_PRINCIPAL' || editingItem.type === 'PRINCIPAL'
@@ -2270,7 +2398,7 @@ export default function SuperHeadDashboard() {
                       onChange={(e) => setFormEmail(e.target.value)}
                       placeholder={
                         editingItem.type === 'ADD_HOD' || editingItem.type === 'HOD'
-                          ? 'Enter HOD Email (e.g. hod.dept@college.edu)'
+                          ? 'Enter department email (e.g. it@college.edu)'
                           : editingItem.type === 'ADD_DEAN' || editingItem.type === 'DEAN'
                           ? 'Enter Dean Email (e.g. dean@college.edu)'
                           : editingItem.type === 'ADD_PRINCIPAL' || editingItem.type === 'PRINCIPAL'
@@ -2317,7 +2445,11 @@ export default function SuperHeadDashboard() {
                     editingItem.type === 'ADD_PRINCIPAL' ||
                     editingItem.type === 'PRINCIPAL' ||
                     editingItem.type === 'ADD_HALL_ADMIN' ||
-                    editingItem.type === 'HALL_ADMIN') && (
+                    editingItem.type === 'HALL_ADMIN' ||
+                    editingItem.type === 'ADD_TECHNICIAN' ||
+                    editingItem.type === 'TECHNICIAN' ||
+                    editingItem.type === 'ADD_MANAGEMENT' ||
+                    editingItem.type === 'MANAGEMENT') && (
                     <div>
                       <label className={labelFieldClass}>
                         Password {editingItem.type.startsWith('ADD_') ? '*' : '(Optional)'}
@@ -2380,7 +2512,7 @@ export default function SuperHeadDashboard() {
                       {isSubmitting
                         ? 'Saving...'
                         : editingItem.type === 'ADD_HOD'
-                        ? 'Save HOD'
+                        ? 'Save Department'
                         : editingItem.type === 'ADD_DEAN'
                         ? 'Save Dean'
                         : editingItem.type === 'ADD_PRINCIPAL'

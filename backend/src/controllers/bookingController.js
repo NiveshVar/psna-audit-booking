@@ -14,12 +14,26 @@ const {
   sanitizeBookingForAdmin,
   sanitizeOverallBookingsForUser,
 } = require('../services/bookingService');
-const { notifyPrincipalNewBooking, notifyBookingCancelled } = require('../services/emailService');
+const { notifyDeanNewBookingRequest, notifyBookingCancelled } = require('../services/emailService');
 const { emitBookingWorkflowNotificationsInTx } = require('../services/notificationService');
 const { flushOutboxAfterCommit } = require('../services/pushService');
 const { normalizeTime, calculateDurationHours, generateBookingRef } = require('../utils/timeUtils');
 const { formatDepartmentHodLabel } = require('../utils/hodLabel');
 const { validateBookingSubmission } = require('../utils/validators');
+
+/**
+ * Label used as the "department" of a booking: the department for department accounts,
+ * otherwise the office making the booking.
+ */
+function resolveRequesterDepartment(user) {
+  const role = String(user?.role || '').toUpperCase();
+  if (role === 'PRINCIPAL') return 'Principal';
+  if (role === 'MANAGEMENT') return 'Management';
+  return user?.department || 'General';
+}
+
+const isDepartmentMatch = (a, b) =>
+  Boolean(a && b && String(a).toLowerCase().trim() === String(b).toLowerCase().trim());
 
 /**
  * Endpoint to check auditorium availability
@@ -60,21 +74,23 @@ const createBookingRequest = async (req, res) => {
   const client = await pool.connect();
   try {
     const bodyData = req.body;
+    const requesterRole = String(req.user.role || '').toUpperCase();
+    const posterFile = req.files?.poster?.[0] || req.file || null;
+    const letterFile = req.files?.letter?.[0] || null;
 
-    // Reject booking request if no poster file/buffer is provided
-    const posterProvided = (req.file && req.file.buffer && req.file.buffer.length > 0) ||
-      (bodyData.poster_base64 && String(bodyData.poster_base64).trim().length > 0) ||
-      (bodyData.poster_url && String(bodyData.poster_url).trim().length > 0);
-
-    if (!posterProvided) {
+    // Departments must attach the Principal-signed letter; Principal and Management may skip it.
+    if (requesterRole === 'HOD' && !(letterFile && letterFile.buffer && letterFile.buffer.length > 0)) {
       return res.status(400).json({
         success: false,
-        message: 'Event poster is required. Please upload a valid image (JPG, JPEG, PNG, max 5MB).',
+        message: 'The signed permission letter is required. Upload it as a PDF, JPG or PNG (max 5 MB).',
       });
     }
 
+    // The organising department always comes from the signed-in account, never from the form.
+    bodyData.department = resolveRequesterDepartment(req.user);
+
     // Validate inputs
-    const validation = validateBookingSubmission(bodyData);
+    const validation = validateBookingSubmission(bodyData, { requireStaff: requesterRole === 'HOD' });
     if (!validation.isValid) {
       return res.status(400).json({
         success: false,
@@ -166,37 +182,24 @@ const createBookingRequest = async (req, res) => {
       });
     }
 
-    // Process poster binary data (BYTEA)
+    // Optional poster (BYTEA)
     let posterData = null;
-    let posterMimeType = 'image/jpeg';
-
-    if (req.file && req.file.buffer && req.file.buffer.length > 0) {
-      posterData = req.file.buffer;
-      posterMimeType = req.file.mimetype || 'image/jpeg';
+    let posterMimeType = null;
+    if (posterFile && posterFile.buffer && posterFile.buffer.length > 0) {
+      posterData = posterFile.buffer;
+      posterMimeType = posterFile.mimetype || 'image/jpeg';
     } else if (bodyData.poster_base64) {
       const matches = bodyData.poster_base64.match(/^data:([A-Za-z-+\/]+);base64,(.+)$/);
       if (matches && matches.length === 3) {
         posterMimeType = matches[1];
         posterData = Buffer.from(matches[2], 'base64');
-      } else {
-        posterData = Buffer.from(bodyData.poster_base64, 'base64');
-      }
-    } else if (bodyData.poster_url && bodyData.poster_url.startsWith('/uploads/')) {
-      const diskPath = path.join(__dirname, '../../uploads', path.basename(bodyData.poster_url));
-      if (fs.existsSync(diskPath)) {
-        posterData = fs.readFileSync(diskPath);
-        const ext = path.extname(diskPath).toLowerCase();
-        posterMimeType = ext === '.png' ? 'image/png' : (ext === '.webp' ? 'image/webp' : 'image/jpeg');
       }
     }
 
-    if (!posterData || posterData.length === 0) {
-      await client.query('ROLLBACK');
-      return res.status(400).json({
-        success: false,
-        message: 'Event poster is required. Please upload a valid image file (JPG, JPEG, PNG, max 5MB).',
-      });
-    }
+    // Signed letter (BYTEA), required for departments (checked above)
+    const letterData = letterFile && letterFile.buffer && letterFile.buffer.length > 0 ? letterFile.buffer : null;
+    const letterMimeType = letterData ? letterFile.mimetype : null;
+    const letterFilename = letterData ? String(letterFile.originalname || 'letter').slice(0, 200) : null;
 
     // Process required arrangements
     let arrangementsArray = [];
@@ -212,11 +215,10 @@ const createBookingRequest = async (req, res) => {
 
     const bookingRef = generateBookingRef(event_date);
     const hodId = req.user.userId;
-    const booking_staff_name = (bodyData.booking_staff_name || bodyData.staff_name || '').trim();
+    const booking_staff_name = (bodyData.booking_staff_name || bodyData.staff_name || '').trim() ||
+      (requesterRole === 'HOD' ? '' : (req.user.full_name || resolveRequesterDepartment(req.user)));
     const booking_staff_phone = (bodyData.booking_staff_phone || bodyData.staff_phone || '').trim();
 
-    // Default poster retrieval endpoint
-    const initialPosterUrl = `/api/bookings/ref/${bookingRef}/poster`;
 
     // Insert booking with poster_data (BYTEA) and poster_mimetype using parameterized query
     const insertQuery = `
@@ -224,9 +226,9 @@ const createBookingRequest = async (req, res) => {
         booking_ref, auditorium_id, hod_id, event_name, event_purpose, event_description,
         department, event_date, start_time, end_time, duration_hours, period_slot,
         participant_count, poster_url, poster_data, poster_mimetype, required_arrangements, additional_requirements, status,
-        booking_staff_name, booking_staff_phone
+        booking_staff_name, booking_staff_phone, letter_data, letter_mimetype, letter_filename
       )
-      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, 'PENDING_PRINCIPAL', $19, $20)
+      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, 'PENDING_DEAN', $19, $20, $21, $22, $23)
       RETURNING *;
     `;
 
@@ -237,30 +239,37 @@ const createBookingRequest = async (req, res) => {
       event_name.trim(),
       event_purpose.trim(),
       event_description || '',
-      department || req.user.department || 'General',
+      department,
       event_date,
       normStartTime,
       normEndTime,
       duration_hours,
       period_slot,
       count,
-      initialPosterUrl,
+      null,
       posterData,
       posterMimeType,
       JSON.stringify(arrangementsArray),
       additional_requirements || '',
       booking_staff_name,
       booking_staff_phone,
+      letterData,
+      letterMimeType,
+      letterFilename,
     ];
 
     const bookingRes = await client.query(insertQuery, insertParams);
     const newBooking = bookingRes.rows[0];
 
-    // Ensure poster_url points to ID-based endpoint
-    const finalPosterUrl = `/api/bookings/${newBooking.id}/poster`;
-    await client.query('UPDATE bookings SET poster_url = $1 WHERE id = $2', [finalPosterUrl, newBooking.id]);
-    newBooking.poster_url = finalPosterUrl;
+    // Point poster_url at the ID-based endpoint only when a poster was uploaded
+    if (posterData) {
+      const finalPosterUrl = `/api/bookings/${newBooking.id}/poster`;
+      await client.query('UPDATE bookings SET poster_url = $1 WHERE id = $2', [finalPosterUrl, newBooking.id]);
+      newBooking.poster_url = finalPosterUrl;
+    }
+    newBooking.has_letter = Boolean(letterData);
     delete newBooking.poster_data;
+    delete newBooking.letter_data;
 
     // Populate default arrangement checklist items
     for (const item of arrangementsArray) {
@@ -277,8 +286,8 @@ const createBookingRequest = async (req, res) => {
       action_role: req.user.role,
       action_name: 'CREATED_REQUEST',
       previous_status: null,
-      new_status: 'PENDING_PRINCIPAL',
-      comments_or_reason: 'HOD created booking request.',
+      new_status: 'PENDING_DEAN',
+      comments_or_reason: `${department} submitted a booking request.`,
     });
 
     const outboxIds = await emitBookingWorkflowNotificationsInTx(client, {
@@ -291,33 +300,21 @@ const createBookingRequest = async (req, res) => {
     await client.query('COMMIT');
     flushOutboxAfterCommit(outboxIds);
 
-    // Send Email to Principal asynchronously
-    const activePrincipal = await getActiveUserByRole('PRINCIPAL');
-    const principalEmail = activePrincipal?.email || (await getEmailsByRole('PRINCIPAL'))[0];
-    const notificationPayload = {
-      ...newBooking,
-      auditorium_name: resolvedAuditoriumName,
-      hod_name: formatDepartmentHodLabel(newBooking.department || req.user.department),
-    };
-
-    if (principalEmail) {
-      notifyPrincipalNewBooking(notificationPayload, principalEmail)
-        .then(emailRes => {
-          if (emailRes && emailRes.success) {
-            console.log(`✅ [New Booking Email] Principal notified at ${principalEmail} (Message ID: ${emailRes.messageId})`);
-          } else if (emailRes && !emailRes.success) {
-            console.error(`❌ [New Booking Email] Failed to notify Principal at ${principalEmail}: ${emailRes.error}`);
-          }
-        })
-        .catch(e => console.error('❌ [New Booking Email] Principal notification exception:', e.message));
-    } else {
-      console.warn('⚠️ [New Booking Email] No active Principal email found in database to notify.');
-    }
+    // Email the Dean (non-blocking)
+    getActiveUserByRole('DEAN')
+      .then((dean) => {
+        if (!dean?.email) {
+          console.warn('⚠️ [New Booking Email] No Dean account found to notify.');
+          return null;
+        }
+        return notifyDeanNewBookingRequest({ ...newBooking, auditorium_name: resolvedAuditoriumName }, dean.email);
+      })
+      .catch((e) => console.error('❌ [New Booking Email] Dean notification error:', e.message));
 
     return res.status(201).json({
       success: true,
-      message: 'Booking request created successfully and submitted to Principal for review.',
-      booking: sanitizeBookingForHod(newBooking),
+      message: 'Booking request submitted to the Dean for approval.',
+      booking: sanitizeBookingForHod({ ...newBooking, auditorium_name: resolvedAuditoriumName }),
     });
 
   } catch (error) {
@@ -353,9 +350,9 @@ const getMyBookings = async (req, res) => {
        LEFT JOIN users u_dean ON b.dean_id = u_dean.id
        LEFT JOIN users u_prin ON b.principal_id = u_prin.id
        LEFT JOIN users u_adm ON b.admin_id = u_adm.id
-       WHERE b.hod_id = $1 OR (b.department IS NOT NULL AND LOWER(b.department) = LOWER($2))
+       WHERE b.hod_id = $1 OR ($3::boolean AND b.department IS NOT NULL AND LOWER(b.department) = LOWER($2))
        ORDER BY b.created_at DESC`,
-      [hodId, userDept || '']
+      [hodId, userDept || '', String(req.user.role).toUpperCase() === 'HOD']
     );
 
     return res.status(200).json({
@@ -403,7 +400,7 @@ const getBookingById = async (req, res) => {
         });
       }
       projectedBooking = sanitizeBookingForHod(booking);
-    } else if (viewerRole === 'PRINCIPAL') {
+    } else if (viewerRole === 'PRINCIPAL' || viewerRole === 'MANAGEMENT') {
       projectedBooking = sanitizeBookingForPrincipal(booking);
     } else if (viewerRole === 'DEAN') {
       projectedBooking = sanitizeBookingForDean(booking);
@@ -451,24 +448,17 @@ const cancelBooking = async (req, res) => {
 
     const booking = bookingRes.rows[0];
 
-    // Ownership & Role Enforcement:
-    // Only HOD role (who owns the booking/department) or Admin is allowed to cancel.
-    if (userRole !== 'HOD' && userRole !== 'ADMIN') {
-      return res.status(403).json({ success: false, message: 'Forbidden. Only the HOD who submitted this booking is allowed to cancel it.' });
+    // Only the requester (or its department) may withdraw, and only while it awaits the Dean.
+    const isOwner = booking.hod_id === hodId;
+    const isOwnDept = userRole === 'HOD' && isDepartmentMatch(booking.department, userDept);
+    if (!isOwner && !isOwnDept) {
+      return res.status(403).json({ success: false, message: 'You can only withdraw your own booking requests.' });
     }
 
-    if (userRole === 'HOD') {
-      const isOwnerUser = booking.hod_id === hodId;
-      const isOwnerDept = booking.department && userDept && String(booking.department).toLowerCase().trim() === String(userDept).toLowerCase().trim();
-      if (!isOwnerUser && !isOwnerDept) {
-        return res.status(403).json({ success: false, message: 'Forbidden. You are not authorized to cancel a booking from another department.' });
-      }
-    }
-
-    if (['CONFIRMED', 'CANCELLED', 'REJECTED_BY_DEAN', 'REJECTED_BY_PRINCIPAL', 'REJECTED'].includes(booking.status)) {
+    if (!['PENDING_DEAN', 'PENDING_PRINCIPAL', 'APPROVED_BY_PRINCIPAL'].includes(booking.status)) {
       return res.status(400).json({
         success: false,
-        message: `Booking cannot be cancelled in its current state (${booking.status}).`,
+        message: 'Only requests that are still awaiting the Dean can be withdrawn.',
       });
     }
 
@@ -483,7 +473,7 @@ const cancelBooking = async (req, res) => {
       action_name: 'CANCELLED_REQUEST',
       previous_status: booking.status,
       new_status: 'CANCELLED',
-      comments_or_reason: req.body.reason || 'Cancelled by HOD.',
+      comments_or_reason: req.body.reason || 'Withdrawn by requester.',
     });
 
     const outboxIds = await emitBookingWorkflowNotificationsInTx(client, {
@@ -491,31 +481,15 @@ const cancelBooking = async (req, res) => {
       eventType: 'BOOKING_CANCELLED_BY_HOD',
       historyId,
       previousStatus: booking.status,
-      reason: req.body.reason || 'Cancelled by HOD.',
+      reason: req.body.reason || 'Withdrawn by requester.',
     });
 
     await client.query('COMMIT');
     flushOutboxAfterCommit(outboxIds);
 
-    // Asynchronously dispatch cancellation notification to stakeholders
-    getBookingDetailsWithHistory(booking.id).then(async (fullDetails) => {
-      if (fullDetails) {
-        let deanEmail = fullDetails.dean_email || (await getActiveUserByRole('DEAN'))?.email;
-        let principalEmail = fullDetails.principal_email || (await getActiveUserByRole('PRINCIPAL'))?.email;
-        await notifyBookingCancelled(
-          fullDetails,
-          `HOD (${req.user.full_name || req.user.email})`,
-          req.body.reason || 'Cancelled by HOD.',
-          fullDetails.hod_email,
-          deanEmail,
-          principalEmail
-        );
-      }
-    }).catch(e => console.error('❌ [Booking Cancellation Email] Notification error:', e.message));
-
     return res.status(200).json({
       success: true,
-      message: 'Booking request cancelled successfully by HOD.',
+      message: 'Booking request withdrawn.',
       status: 'CANCELLED',
     });
   } catch (error) {
@@ -607,7 +581,46 @@ const getBookingPoster = async (req, res) => {
   }
 };
 
+/**
+ * Serve the signed letter of a booking. Private: Dean, Hall Admin, Principal, Management,
+ * and the requester (or its department) only.
+ */
+const getBookingLetter = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const isNum = /^\d+$/.test(String(id).trim());
+    const result = await pool.query(
+      `SELECT id, hod_id, department, letter_data, letter_mimetype, letter_filename FROM bookings WHERE ${isNum ? 'id' : 'booking_ref'} = $1`,
+      [isNum ? parseInt(id, 10) : String(id).trim()]
+    );
+    if (result.rows.length === 0) {
+      return res.status(404).json({ success: false, message: 'Booking not found.' });
+    }
+    const booking = result.rows[0];
+    const role = String(req.user.role || '').toUpperCase();
+    const privileged = ['DEAN', 'ADMIN', 'PRINCIPAL', 'MANAGEMENT'].includes(role);
+    const isOwner = booking.hod_id === req.user.userId ||
+      (role === 'HOD' && isDepartmentMatch(booking.department, req.user.department));
+    if (!privileged && !isOwner) {
+      return res.status(403).json({ success: false, message: 'You do not have access to this letter.' });
+    }
+    if (!booking.letter_data || !Buffer.isBuffer(booking.letter_data)) {
+      return res.status(404).json({ success: false, message: 'No letter was attached to this booking.' });
+    }
+    const safeName = String(booking.letter_filename || 'letter').replace(/[^\w.\- ]+/g, '_');
+    res.setHeader('Content-Type', booking.letter_mimetype || 'application/octet-stream');
+    res.setHeader('Content-Length', booking.letter_data.length);
+    res.setHeader('Content-Disposition', `inline; filename="${safeName}"`);
+    res.setHeader('Cache-Control', 'private, no-store');
+    return res.end(booking.letter_data);
+  } catch (error) {
+    console.error('getBookingLetter error:', error.message);
+    return res.status(500).json({ success: false, message: 'Error retrieving letter.' });
+  }
+};
+
 module.exports = {
+  getBookingLetter,
   checkAvailabilityEndpoint,
   createBookingRequest,
   getMyBookings,

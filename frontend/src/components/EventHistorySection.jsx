@@ -138,7 +138,7 @@ export default function EventHistorySection({ requests = [] }) {
               <Search className="w-3.5 h-3.5 text-[#64748B] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
                 type="text"
-                placeholder="Event, Dept, HOD, Staff, Hall, ID..."
+                placeholder="Event, department, staff, hall, ID..."
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 className="w-full h-9.5 rounded-xl border border-[#DCE3EC] bg-white pl-9 pr-3 text-xs text-[#0F172A] placeholder:text-[#94A3B8] outline-none focus:border-[#234060] focus:ring-2 focus:ring-[#234060]/12 transition-all"

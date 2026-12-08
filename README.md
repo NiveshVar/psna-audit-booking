@@ -1,6 +1,15 @@
 # PSNA Auditorium Booking System
 
-A web app (also installable as a PWA) for booking college auditoriums. Each request goes through an approval chain: HOD → Principal → Dean → Hall Admin.
+A web app (also installable as a PWA) for booking college auditoriums.
+
+**How a booking works**
+
+1. A **department** checks the calendar for a free date, gets a permission letter signed by the Principal (offline), then submits the request with the signed letter attached (poster optional).
+2. The **Dean** approves or rejects it. Approval confirms the date; it shows as booked to every other department.
+3. The **Hall Admin** assigns enrolled **technicians**, who see the event in their own login.
+4. If the department does not turn up, a technician or the Hall Admin reports it to the Dean, who can forward the report to the **Principal** and **Management**.
+
+The Principal and Management can also book (letter and poster optional; the Dean still approves) and see every booking with per-department counts and filters.
 
 - **Frontend:** React 19 + Vite + Tailwind (`frontend/`)
 - **Backend:** Node.js + Express + PostgreSQL (`backend/`)
@@ -71,12 +80,17 @@ The frontend forwards `/api` requests to `http://localhost:5000`, so it needs no
 
 ## 5. First login (required)
 
-On first start the backend creates a default **Super Head** account:
+The **Hall Admin** is the system administrator: it creates every other account (departments, Dean, Principal, Management, technicians) and manages halls and session timings from **Administration**.
 
-- Email: `superhead123@gmail.com`
-- Password: `superhead123`
+No default password is created. Create (or reset) the Hall Admin account from the `backend` folder:
 
-Log in on the Super Head page. From there, create the Dean, Principal, Hall Admin, HOD and Technician accounts. Each of them then logs in with **their full email and password** (username shortcuts are not supported).
+```bash
+npm run admin:reset -- admin@yourcollege.edu "a-strong-password" "Hall Admin"
+```
+
+Then sign in under **Management** on the sign-in page. Everyone else signs in with their full email and password: departments under **Department**, and the Dean, Principal, Hall Admin, Management and technicians under **Management**.
+
+The same command resets a forgotten Hall Admin password.
 
 ## Optional: open it on a phone with a Cloudflare Tunnel
 

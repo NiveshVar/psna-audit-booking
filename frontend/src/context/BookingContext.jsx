@@ -40,11 +40,11 @@ export function broadcastAuthEvent(payload) {
 
 // Map backend DB statuses to UI statuses
 export function mapBackendStatusToUi(status) {
-  if (!status) return REQUEST_STATUS.PENDING_PRINCIPAL
+  if (!status) return REQUEST_STATUS.PENDING_DEAN
   const s = String(status).toUpperCase()
   switch (s) {
+    // The Principal approval step is retired: anything still marked for it waits for the Dean
     case 'PENDING_PRINCIPAL':
-      return REQUEST_STATUS.PENDING_PRINCIPAL
     case 'APPROVED_BY_PRINCIPAL':
     case 'PENDING_DEAN':
       return REQUEST_STATUS.PENDING_DEAN
@@ -64,7 +64,7 @@ export function mapBackendStatusToUi(status) {
       return REQUEST_STATUS.REJECTED
     default:
       if (s.includes('REJECT')) return REQUEST_STATUS.REJECTED
-      return status || REQUEST_STATUS.PENDING_PRINCIPAL
+      return status || REQUEST_STATUS.PENDING_DEAN
   }
 }
 
@@ -105,8 +105,6 @@ export function normalizeBackendBooking(b) {
   let statusLabel = 'PENDING'
   if (isAdminConfirmed) statusLabel = 'CONFIRMED'
   else if (isDeanApproved) statusLabel = 'APPROVED'
-  else if (isPrincipalApproved) statusLabel = 'APPROVED_BY_PRINCIPAL'
-  else if (isPrincipalRejected) statusLabel = 'Rejected by Principal'
   else if (isDeanRejected) statusLabel = 'Rejected by Dean'
   else if (overallStatus === REQUEST_STATUS.REJECTED) statusLabel = b.statusLabel || 'REJECTED'
   else if (b.status === 'CANCELLED') statusLabel = 'Cancelled'
@@ -135,9 +133,14 @@ export function normalizeBackendBooking(b) {
     periodName: periodName,
     expectedParticipants: b.participant_count || 200,
     purpose: b.event_purpose || b.event_description || 'Academic Presentation & Event',
-    posterUrl: b.poster_url || (b.booking_ref ? `/api/bookings/ref/${b.booking_ref}/poster` : (b.id ? `/api/bookings/ref/${b.id}/poster` : null)),
-    posterName: b.poster_name || (b.poster_url ? b.poster_url.split('/').pop() : 'Event Poster'),
-    rawStatus: b.status || (overallStatus === REQUEST_STATUS.REJECTED ? 'REJECTED' : 'PENDING_PRINCIPAL'),
+    posterUrl: b.poster_url || null,
+    posterName: b.poster_name || (b.poster_url ? 'Event Poster' : ''),
+    hasPoster: Boolean(b.poster_url),
+    hasLetter: Boolean(b.has_letter),
+    letterFilename: b.letter_filename || '',
+    requesterRole: b.requester_role || null,
+    requesterId: b.hod_id ?? null,
+    rawStatus: b.status || (overallStatus === REQUEST_STATUS.REJECTED ? 'REJECTED' : 'PENDING_DEAN'),
     overallStatus: overallStatus,
     statusLabel: statusLabel,
     adminRemarks: b.admin_remarks || '',
@@ -155,7 +158,7 @@ export function normalizeBackendBooking(b) {
     },
     deanApproval: {
       status: isDeanApproved ? 'APPROVED' : (isDeanRejected ? 'REJECTED' : (b.deanApproval?.status || 'PENDING')),
-      updatedBy: b.dean_name || (isDeanApproved || isDeanRejected ? 'Dr. K. Vijayakumar (Dean)' : (b.deanApproval?.updatedBy || null)),
+      updatedBy: b.dean_name || (isDeanApproved || isDeanRejected ? 'Dean' : (b.deanApproval?.updatedBy || null)),
       updatedAt: b.dean_action_at || b.deanApproval?.updatedAt || null,
       remarks: b.dean_remarks || (isDeanRejected ? rejectionReason : (b.deanApproval?.remarks || '')),
     },
@@ -371,7 +374,8 @@ export function BookingProvider({ children }) {
       }
 
       const upperRole = String(userToUse.role || '').toUpperCase()
-      if (upperRole === 'SUPER_HEAD' || upperRole === 'SUPER_ADMIN') {
+      // Super Head (retired) and Technicians do not use the shared booking list
+      if (upperRole === 'SUPER_HEAD' || upperRole === 'SUPER_ADMIN' || upperRole === 'TECHNICIAN') {
         setIsBackendConnected(true)
         return
       }
@@ -388,14 +392,15 @@ export function BookingProvider({ children }) {
           ...(pendingRes?.bookings || []),
           ...(historyRes?.bookings || []),
         ]
-      } else if (upperRole === 'PRINCIPAL') {
-        const [pendingRes, historyRes] = await Promise.all([
-          api.principal.getPending(reqOpts).catch((e) => { if (e?.name === 'AbortError') throw e; return null }),
-          api.principal.getHistory(reqOpts).catch((e) => { if (e?.name === 'AbortError') throw e; return null }),
+      } else if (upperRole === 'PRINCIPAL' || upperRole === 'MANAGEMENT') {
+        // Principal and Management see every booking (overview) plus their own requests
+        const [allRes, mineRes] = await Promise.all([
+          api.oversight.getAllBookings(reqOpts).catch((e) => { if (e?.name === 'AbortError') throw e; return null }),
+          api.bookings.getMyRequests(reqOpts).catch((e) => { if (e?.name === 'AbortError') throw e; return null }),
         ])
         backendBookings = [
-          ...(pendingRes?.bookings || []),
-          ...(historyRes?.bookings || []),
+          ...(allRes?.bookings || []),
+          ...(mineRes?.bookings || []),
         ]
       } else if (upperRole === 'ADMIN' || upperRole === 'AUDITORIUM HEAD') {
         const [pendingRes, historyRes] = await Promise.all([
@@ -414,8 +419,8 @@ export function BookingProvider({ children }) {
 
       if (signal.aborted || myEpoch !== authEpochRef.current) return
 
-      // Only roles allowed by backend RBAC (/api/bookings/overall-bookings) fetch overall bookings directly;
-      // Principal and Dean receive their campus history via /principal/history and /dean/history.
+      // Departments and the Hall Admin load the campus-wide list here; Principal, Management and Dean
+      // already received every booking above.
       const canFetchOverall =
         upperRole === 'HOD' || upperRole === 'ADMIN' || upperRole === 'AUDITORIUM HEAD'
       const overallRes = canFetchOverall
@@ -433,7 +438,11 @@ export function BookingProvider({ children }) {
 
       // Merge and deduplicate bookings by id (role-authorized datasets win over minimal public schedule)
       const allFetched = [...backendBookings, ...overallBookings, ...confirmedSchedule]
-      if (allFetched.length > 0) {
+      // A successful schedule response means the server answered, so an empty result is real
+      // (e.g. all bookings deleted) and must replace the cached list instead of leaving stale entries.
+      if (allFetched.length === 0 && scheduleRes) {
+        setRequests([])
+      } else if (allFetched.length > 0) {
         const map = new Map()
         allFetched.forEach((b) => {
           if (!map.has(b.id)) {
@@ -590,7 +599,11 @@ export function BookingProvider({ children }) {
               : res.user.role === 'PRINCIPAL'
               ? 'Principal & Executive Head'
               : res.user.role === 'ADMIN'
-              ? 'Auditorium & Estate Officer'
+              ? 'Hall Admin'
+              : res.user.role === 'MANAGEMENT'
+              ? 'Management'
+              : res.user.role === 'TECHNICIAN'
+              ? 'Technician'
               : deptLabel,
           department: res.user.department || 'Campus Department',
           phone: res.user.phone_number || '',
@@ -608,7 +621,11 @@ export function BookingProvider({ children }) {
               ? 'Dean - Academic Affairs'
               : res.user.role === 'PRINCIPAL'
               ? 'Principal'
-              : 'Auditorium In-Charge',
+              : res.user.role === 'MANAGEMENT'
+              ? 'Management'
+              : res.user.role === 'TECHNICIAN'
+              ? 'Technician'
+              : 'Hall Admin',
           employeeId: `EMP-${res.user.role}-${res.user.id}`,
           office: res.user.department || 'Campus Block',
         }
@@ -696,52 +713,32 @@ export function BookingProvider({ children }) {
       else resolvedDbAudId = 3
     }
 
-    await ensureAuthForUser(currentUser?.role === 'HOD' ? currentUser : DUMMY_USERS.hod_cse)
+    const token = await ensureAuthForUser(currentUser)
+    if (!token) throw new Error('Your session has expired. Please sign in again.')
+    const isDepartment = String(currentUser?.role || '').toUpperCase() === 'HOD'
 
     const staffNameVal = data.booking_staff_name || data.staffName || data.bookingStaffName || data.staff_name || currentUser?.bookingStaffName || currentUser?.staffName || ''
     const staffPhoneVal = data.booking_staff_phone || data.staffPhone || data.bookingStaffPhone || data.staff_phone || currentUser?.bookingStaffPhone || currentUser?.staffPhone || ''
 
-    if (!data.posterFile && (!data.posterUrl || String(data.posterUrl).trim().length === 0)) {
-      throw new Error('Event poster is required. Please upload a poster before submitting.')
+    if (isDepartment && !(data.letterFile instanceof File)) {
+      throw new Error('Please upload the signed permission letter before submitting.')
     }
 
-    let payload
-    if (data.posterFile instanceof File) {
-      payload = new FormData()
-      payload.append('auditorium_id', resolvedDbAudId)
-      payload.append('auditorium_name', audName)
-      payload.append('event_name', data.eventName || `${targetDept} Academic Event`)
-      payload.append('event_purpose', data.purpose || 'Department Technical Event & Student Presentation')
-      payload.append('department', targetDept)
-      payload.append('event_date', data.date)
-      payload.append('start_time', startTime24)
-      payload.append('end_time', endTime24)
-      payload.append('period_slot', periodSlot)
-      payload.append('participant_count', Number(data.expectedParticipants) || 200)
-      payload.append('booking_staff_name', staffNameVal)
-      payload.append('booking_staff_phone', staffPhoneVal)
-      if (data.additionalRequirements) {
-        payload.append('additional_requirements', data.additionalRequirements)
-      }
-      payload.append('poster', data.posterFile)
-    } else {
-      payload = {
-        auditorium_id: resolvedDbAudId,
-        auditorium_name: audName,
-        event_name: data.eventName || `${targetDept} Academic Event`,
-        event_purpose: data.purpose || 'Department Technical Event & Student Presentation',
-        event_description: data.purpose || '',
-        department: targetDept,
-        event_date: data.date,
-        start_time: startTime24,
-        end_time: endTime24,
-        period_slot: periodSlot,
-        participant_count: Number(data.expectedParticipants) || 200,
-        booking_staff_name: staffNameVal,
-        booking_staff_phone: staffPhoneVal,
-        poster_url: data.posterUrl || null,
-      }
-    }
+    const payload = new FormData()
+    payload.append('auditorium_id', resolvedDbAudId)
+    payload.append('auditorium_name', audName)
+    payload.append('event_name', data.eventName || `${targetDept} Event`)
+    payload.append('event_purpose', data.purpose || 'Event')
+    payload.append('event_date', data.date)
+    payload.append('start_time', startTime24)
+    payload.append('end_time', endTime24)
+    payload.append('period_slot', periodSlot)
+    payload.append('participant_count', Number(data.expectedParticipants) || 1)
+    if (staffNameVal) payload.append('booking_staff_name', staffNameVal)
+    if (staffPhoneVal) payload.append('booking_staff_phone', staffPhoneVal)
+    if (data.additionalRequirements) payload.append('additional_requirements', data.additionalRequirements)
+    if (data.posterFile instanceof File) payload.append('poster', data.posterFile)
+    if (data.letterFile instanceof File) payload.append('letter', data.letterFile)
 
     const backendRes = await api.bookings.create(payload)
     if (backendRes && backendRes.booking) {
@@ -757,21 +754,6 @@ export function BookingProvider({ children }) {
       return normalized
     }
     throw new Error('Failed to create booking request.')
-  }
-
-  // Approval Step 1: Principal
-  const approveByPrincipal = async (reqId, remarks = 'Sanctioned. Forwarded to Dean for approval.') => {
-    const target = requests.find((r) => r.id === reqId || r.dbId === reqId || r.bookingRef === reqId)
-    const dbTargetId = target?.dbId || target?.bookingRef || reqId
-
-    const token = await ensureAuthForUser(currentUser)
-    if (!token || currentUser?.role !== 'PRINCIPAL') {
-      throw new Error('Principal session required. Please sign in again.')
-    }
-    const res = await api.principal.approve(dbTargetId, remarks)
-    await refreshRequests(currentUser)
-    broadcastAuthEvent({ type: 'BOOKING_UPDATED' })
-    return res
   }
 
   // Approval Step 2: Dean
@@ -884,11 +866,10 @@ export function BookingProvider({ children }) {
     const target = requests.find((r) => r.id === reqId || r.dbId === reqId || r.bookingRef === reqId)
     const dbTargetId = target?.dbId || target?.bookingRef || reqId
     const isDean = (roleName && roleName.toLowerCase().includes('dean')) || currentUser?.role === 'DEAN'
-    const isPrincipal = (roleName && roleName.toLowerCase().includes('principal')) || currentUser?.role === 'PRINCIPAL'
 
     const cleanRemarks = (remarks && remarks.trim()) ? remarks.trim() : ''
 
-    if ((isDean || isPrincipal) && !cleanRemarks) {
+    if (isDean && !cleanRemarks) {
       throw new Error('Rejection reason is required.')
     }
 
@@ -902,10 +883,6 @@ export function BookingProvider({ children }) {
       if (currentUser?.role !== 'DEAN') throw new Error('Dean session required.')
       res = await api.dean.reject(dbTargetId, cleanRemarks)
       await refreshRequests(currentUser)
-    } else if (isPrincipal) {
-      if (currentUser?.role !== 'PRINCIPAL') throw new Error('Principal session required.')
-      res = await api.principal.reject(dbTargetId, cleanRemarks)
-      await refreshRequests(currentUser)
     } else {
       const isHallRole = currentUser?.role === 'ADMIN' || currentUser?.role === 'AUDITORIUM HEAD'
       if (!isHallRole) throw new Error('Hall Admin session required.')
@@ -918,7 +895,7 @@ export function BookingProvider({ children }) {
   }
 
   // HOD Cancels own booking
-  const cancelHodBooking = async (reqId, reason = 'Cancelled by HOD.') => {
+  const cancelHodBooking = async (reqId, reason = 'Withdrawn by requester.') => {
     const target = requests.find((r) => r.id === reqId || r.dbId === reqId || r.bookingRef === reqId)
     const dbTargetId = target?.dbId || target?.bookingRef || reqId
 
@@ -1044,7 +1021,6 @@ export function BookingProvider({ children }) {
     clearConfirmationAlert,
     createRequest,
     approveByDean,
-    approveByPrincipal,
     recordAdminArrangementCheck,
     approveByAuditoriumHead,
     rejectRequest,

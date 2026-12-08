@@ -10,7 +10,7 @@ import {
   Eye,
 } from 'lucide-react'
 import { useBooking } from '../context/BookingContext'
-import { REQUEST_STATUS, DUMMY_USERS } from '../data/mockData'
+import { REQUEST_STATUS } from '../data/mockData'
 import { HALLS } from '../data/halls'
 import {
   getSlotTimes,
@@ -18,6 +18,9 @@ import {
   getUnifiedStatusMeta,
   bookingMatchesHall,
 } from '../utils/bookingFormatters'
+import ReportsPanel from './ReportsPanel'
+import { LetterButton } from './ui/letter-button'
+import DownloadsPanel from './DownloadsPanel'
 import DeanNavbar from './DeanNavbar'
 import DeanRequestDetailsModal from './DeanRequestDetailsModal'
 import { Button } from './ui/button'
@@ -40,7 +43,6 @@ import { NotificationBanner, EmptyState } from './ui/feedback'
 
 export default function DeanDashboard() {
   const {
-    currentUser,
     requests,
     auditoriumsList,
     approveByDean,
@@ -50,7 +52,6 @@ export default function DeanDashboard() {
 
   const location = useLocation()
   const navigate = useNavigate()
-  const deanUser = currentUser?.role === 'DEAN' ? currentUser : DUMMY_USERS.dean
   const hallsSource = auditoriumsList?.length ? auditoriumsList : HALLS
 
   const [activeSection, setActiveSection] = useState('pending') // 'pending' | 'approved' | 'rejected' | 'all' | 'venues'
@@ -61,7 +62,7 @@ export default function DeanDashboard() {
   const urlBooking = searchParams.get('booking')
 
   useEffect(() => {
-    const validSections = ['pending', 'approved', 'rejected', 'all', 'venues']
+    const validSections = ['pending', 'approved', 'rejected', 'all', 'venues', 'reports', 'downloads']
     if (urlTab && validSections.includes(urlTab)) {
       setActiveSection(urlTab)
     }
@@ -101,7 +102,7 @@ export default function DeanDashboard() {
   const [processingId, setProcessingId] = useState(null)
   const [isRefreshing, setIsRefreshing] = useState(false)
 
-  // Actionable Queue: strictly requests approved by Principal and awaiting Dean clearance
+  // Actionable queue: every request waiting for the Dean (the Dean is the only approver)
   const pendingDeanRequests = requests.filter(
     (r) =>
       r.rawStatus === 'APPROVED_BY_PRINCIPAL' ||
@@ -133,12 +134,12 @@ export default function DeanDashboard() {
     try {
       const remark =
         customRemark ||
-        'Approved & Recommended. Forwarded to Hall Admin for confirmation.'
+        'Approved.'
       await approveByDean(reqId, remark)
       setActionNotice({
         type: 'APPROVED',
-        title: 'Request Approved & Forwarded to Hall Admin',
-        message: `Request ${reqId} has been approved and advanced to Hall Admin confirmation.`,
+        title: 'Booking confirmed',
+        message: `${reqId} is confirmed. The requester and the Hall Admin have been notified.`,
       })
       setTimeout(() => setActionNotice(null), 5000)
     } catch (err) {
@@ -162,8 +163,8 @@ export default function DeanDashboard() {
       await rejectRequest(reqId, 'Dean', cleanRemark)
       setActionNotice({
         type: 'REJECTED',
-        title: 'Request Rejected by Dean',
-        message: `Request ${reqId} was marked as rejected.`,
+        title: 'Request rejected',
+        message: `${reqId} was rejected. The requester has been notified.`,
       })
       setTimeout(() => setActionNotice(null), 5000)
     } catch (err) {
@@ -219,13 +220,21 @@ export default function DeanDashboard() {
     },
     {
       value: 'all',
-      label: 'Master Registry',
+      label: 'All Bookings',
       count: requests.length,
     },
     {
       value: 'venues',
       label: 'Venues',
       count: hallsSource.length,
+    },
+    {
+      value: 'reports',
+      label: 'Reports',
+    },
+    {
+      value: 'downloads',
+      label: 'Downloads',
     },
   ]
 
@@ -246,6 +255,7 @@ export default function DeanDashboard() {
               <TableHead>Date &amp; Slot</TableHead>
               <TableHead>Remarks</TableHead>
               <TableHead>Status</TableHead>
+              <TableHead>Letter</TableHead>
               <TableHead className="text-right">Details</TableHead>
             </TableRow>
           </TableHeader>
@@ -279,6 +289,7 @@ export default function DeanDashboard() {
                     {remarkText}
                   </TableCell>
                   <TableCell className="whitespace-nowrap">{renderStatusPill(r)}</TableCell>
+                  <TableCell className="whitespace-nowrap"><LetterButton request={r} /></TableCell>
                   <TableCell className="text-right whitespace-nowrap">
                     <Button variant="outline" size="xs" onClick={() => setSelectedRequest(r)}>
                       <Eye className="w-3 h-3" />
@@ -314,9 +325,9 @@ export default function DeanDashboard() {
 
         {/* Slim Executive Workspace Header */}
         <PageHeader
-          eyebrow="Academic Affairs Clearance"
-          title="Dean Review Workspace"
-          description={`Signed in as ${deanUser.name || 'Dean'} (${deanUser.email || 'Academic Affairs'}). Review Principal-sanctioned auditorium requests.`}
+          eyebrow="Dean"
+          title="Booking Approvals"
+          description="Approve or reject auditorium requests. Approving confirms the booking."
           actions={
             <Button
               variant="outline"
@@ -340,46 +351,46 @@ export default function DeanDashboard() {
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
           <MetricCard
             accent
-            label="Pending Dean Review"
+            label="Awaiting your decision"
             value={pendingDeanRequests.length}
-            helper="Principal-sanctioned queue"
+            helper="New requests"
             icon={Clock}
             onClick={() => setActiveSection('pending')}
           />
           <MetricCard
-            label="Dean Approved"
+            label="Approved"
             value={deanApprovedRequests.length}
-            helper="Forwarded to Hall Admin"
+            helper="Confirmed bookings"
             icon={CheckCircle2}
             onClick={() => setActiveSection('approved')}
           />
           <MetricCard
-            label="Dean Rejected"
+            label="Rejected"
             value={deanRejectedRequests.length}
-            helper="Academic or schedule clash"
+            helper="Not approved"
             icon={XCircle}
             onClick={() => setActiveSection('rejected')}
           />
           <MetricCard
-            label="Confirmed Events"
+            label="Confirmed bookings"
             value={confirmedCount}
-            helper="Finalized campus schedule"
+            helper="All departments"
             icon={Layers}
             onClick={() => setActiveSection('all')}
           />
         </div>
 
         {/* Section Tabs & Search Filters */}
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+        <div className="flex flex-col 2xl:flex-row 2xl:items-center justify-between gap-3">
           <SegmentedTabs items={tabItems} value={activeSection} onChange={setActiveSection} />
 
-          {activeSection !== 'venues' && (
-            <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 w-full lg:w-auto">
+          {!['venues', 'reports', 'downloads'].includes(activeSection) && (
+            <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 w-full 2xl:w-auto">
               <div className="relative flex-1 sm:w-60">
                 <Search className="w-3.5 h-3.5 text-[#64748B] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                 <input
                   type="text"
-                  placeholder="Search event, HOD, dept..."
+                  placeholder="Search event or department…"
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
                   className="h-9.5 w-full rounded-xl border border-[#DCE3EC] bg-white pl-9 pr-3.5 text-xs text-[#0F172A] placeholder:text-[#94A3B8] outline-none focus:border-[#234060] focus:ring-2 focus:ring-[#234060]/12 transition-all"
@@ -402,16 +413,20 @@ export default function DeanDashboard() {
           )}
         </div>
 
+        {activeSection === 'reports' && <ReportsPanel audience="dean" />}
+
+        {activeSection === 'downloads' && <DownloadsPanel />}
+
         {/* 1. Pending Dean Requests */}
         {activeSection === 'pending' && (
           <div className="space-y-4">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
               <div>
                 <h2 className="text-base sm:text-lg font-bold text-[#0F172A] tracking-tight">
-                  Pending Academic Review
+                  Awaiting your decision
                 </h2>
                 <p className="text-xs text-[#475569]">
-                  Principal-sanctioned bookings ready for your approval or rejection.
+                  Open a request to see the details and the signed letter.
                 </p>
               </div>
               <Badge variant="brand" className="w-fit tabular-nums">
@@ -422,8 +437,8 @@ export default function DeanDashboard() {
             {filteredPendingList.length === 0 ? (
               <EmptyState
                 icon={CheckCircle2}
-                title="Pending Queue Clear"
-                description="All Principal-sanctioned requests have been reviewed. Check Approved, Rejected, or Master Registry for historical records."
+                title="Nothing waiting"
+                description="New booking requests will appear here."
               />
             ) : (
               <div className="grid grid-cols-1 gap-4">
@@ -433,6 +448,7 @@ export default function DeanDashboard() {
                     request={req}
                     statusPill={renderStatusPill(req)}
                     onReview={setSelectedRequest}
+                    showLetter
                   />
                 ))}
               </div>
@@ -448,7 +464,7 @@ export default function DeanDashboard() {
                 Approved by Dean
               </h2>
               <p className="text-xs text-[#475569]">
-                Bookings recommended by the Dean and forwarded to Hall Admin confirmation.
+                Bookings you approved. These dates are confirmed.
               </p>
             </div>
             {renderDecisionTable(

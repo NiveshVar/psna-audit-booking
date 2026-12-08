@@ -59,5 +59,37 @@ const uploadAuditoriumImage = multer({
   fileFilter: imageOnlyFilter,
 });
 
-module.exports = { uploadPoster, uploadAuditoriumImage };
+// Booking submission files: optional event poster (image) + signed permission letter (image or PDF).
+// Both are kept in memory and stored in PostgreSQL, never on disk.
+const BOOKING_FILE_RULES = {
+  poster: { ext: /^\.(jpe?g|png)$/, mime: /^image\/(jpeg|png)$/, message: 'Poster must be a JPG or PNG image.' },
+  letter: { ext: /^\.(jpe?g|png|pdf)$/, mime: /^(image\/(jpeg|png)|application\/pdf)$/, message: 'Letter must be a PDF, JPG or PNG file.' },
+};
+
+const uploadBookingFiles = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 5 * 1024 * 1024, files: 2 },
+  fileFilter: (req, file, cb) => {
+    const rule = BOOKING_FILE_RULES[file.fieldname];
+    if (!rule) return cb(new Error(`Unexpected file field: ${file.fieldname}`));
+    const extOk = rule.ext.test(path.extname(file.originalname || '').toLowerCase());
+    const mimeOk = rule.mime.test(String(file.mimetype || '').toLowerCase());
+    if (extOk && mimeOk) return cb(null, true);
+    return cb(new Error(rule.message));
+  },
+}).fields([
+  { name: 'poster', maxCount: 1 },
+  { name: 'letter', maxCount: 1 },
+]);
+
+// Wrap multer so upload errors come back as a clean 400 instead of the global 500 handler
+const handleBookingUploads = (req, res, next) => {
+  uploadBookingFiles(req, res, (err) => {
+    if (!err) return next();
+    const message = err.code === 'LIMIT_FILE_SIZE' ? 'Each file must be 5 MB or smaller.' : err.message;
+    return res.status(400).json({ success: false, message });
+  });
+};
+
+module.exports = { uploadPoster, uploadAuditoriumImage, handleBookingUploads };
 

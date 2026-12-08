@@ -1,7 +1,7 @@
 import { useNavigate } from 'react-router-dom'
 import { useBooking } from '../context/BookingContext'
 import { DUMMY_USERS } from '../data/mockData'
-import { Clock, CheckCircle2, XCircle, FileText, Building2 } from 'lucide-react'
+import { Clock, CheckCircle2, FileText, FileWarning, Download } from 'lucide-react'
 import { PortalHeader } from './ui/app-shell'
 import NotificationBell from './NotificationBell'
 
@@ -11,7 +11,7 @@ export default function DeanNavbar({ activeSection, onSectionChange, pendingCoun
 
   const handleSignOut = () => {
     logout()
-    navigate('/dean-login', { replace: true })
+    navigate('/login', { replace: true })
   }
 
   const navItems = onSectionChange
@@ -32,25 +32,25 @@ export default function DeanNavbar({ activeSection, onSectionChange, pendingCoun
           onClick: () => onSectionChange('approved'),
         },
         {
-          key: 'rejected',
-          label: 'Rejected',
-          icon: XCircle,
-          active: activeSection === 'rejected',
-          onClick: () => onSectionChange('rejected'),
-        },
-        {
           key: 'all',
-          label: 'All Registry',
+          label: 'All Bookings',
           icon: FileText,
           active: activeSection === 'all',
           onClick: () => onSectionChange('all'),
         },
         {
-          key: 'venues',
-          label: 'Venues',
-          icon: Building2,
-          active: activeSection === 'venues',
-          onClick: () => onSectionChange('venues'),
+          key: 'reports',
+          label: 'Reports',
+          icon: FileWarning,
+          active: activeSection === 'reports',
+          onClick: () => onSectionChange('reports'),
+        },
+        {
+          key: 'downloads',
+          label: 'Downloads',
+          icon: Download,
+          active: activeSection === 'downloads',
+          onClick: () => onSectionChange('downloads'),
         },
       ]
     : []
@@ -61,14 +61,14 @@ export default function DeanNavbar({ activeSection, onSectionChange, pendingCoun
   return (
     <PortalHeader
       brandTitle="PSNA Auditorium"
-      portalBadge="Dean Portal"
+      portalBadge="Dean"
       showLogoImage={true}
       onBrandClick={() => {
         if (onSectionChange) onSectionChange('pending')
       }}
       navItems={navItems}
       userName={deanName}
-      userRole="Dean · Academics"
+      userRole="Dean"
       userAvatarLetter={avatarLetter}
       onSignOut={handleSignOut}
       rightActions={<NotificationBell />}

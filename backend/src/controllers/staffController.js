@@ -8,7 +8,8 @@ const { formatDepartmentHodLabel } = require('../utils/hodLabel');
 const getAllStaff = async (req, res) => {
   try {
     const role = String(req.user?.role || '').toUpperCase().trim();
-    const isSuperHead = role === 'SUPER_HEAD' || role === 'SUPER_ADMIN';
+    // The Hall Admin is the system administrator and gets the full directory
+    const isSuperHead = role === 'SUPER_HEAD' || role === 'SUPER_ADMIN' || role === 'ADMIN';
 
     // Always return auditorium directory
     const audRes = await pool.query(
@@ -53,6 +54,11 @@ const getAllStaff = async (req, res) => {
        FROM users WHERE role = 'TECHNICIAN' ORDER BY id ASC`
     );
 
+    // 6. Management accounts
+    const managementRes = await pool.query(
+      "SELECT id, full_name AS name, email, phone_number AS phone, department FROM users WHERE role = 'MANAGEMENT' ORDER BY id ASC"
+    );
+
     const singleHallAdmin = hallAdminRes.rows.length > 0 ? hallAdminRes.rows[0] : null;
 
     return res.status(200).json({
@@ -66,6 +72,7 @@ const getAllStaff = async (req, res) => {
       hall_admins: hallAdminRes.rows,
       auditoriums: audRes.rows,
       technicians: techRes.rows,
+      management: managementRes.rows,
     });
   } catch (error) {
     console.error('getAllStaff error:', error);
@@ -948,7 +955,83 @@ const saveTechnician = async (req, res) => {
   }
 };
 
+/**
+ * Management accounts: create (addManagement) and update (saveManagement)
+ */
+function validateManagementInput({ name, email, phone, password }, { requirePassword }) {
+  const cleanName = String(name || '').trim();
+  const cleanEmail = String(email || '').trim().toLowerCase();
+  const cleanPhone = String(phone || '').trim();
+  if (!cleanName) return { error: 'Name is required.' };
+  if (!cleanEmail.includes('@')) return { error: 'A valid email is required.' };
+  if (cleanPhone && cleanPhone.replace(/\D/g, '').length !== 10) return { error: 'Phone number must have 10 digits.' };
+  const pwd = String(password || '').trim();
+  if (requirePassword && !pwd) return { error: 'Password is required.' };
+  if (pwd && pwd.length < 8) return { error: 'Password must be at least 8 characters.' };
+  return { cleanName, cleanEmail, cleanPhone: cleanPhone || null, pwd };
+}
+
+const MANAGEMENT_FIELDS = 'id, full_name AS name, email, phone_number AS phone, department';
+
+const addManagement = async (req, res) => {
+  try {
+    const v = validateManagementInput(req.body, { requirePassword: true });
+    if (v.error) return res.status(400).json({ success: false, message: v.error });
+    const dup = await pool.query('SELECT id FROM users WHERE LOWER(email) = $1', [v.cleanEmail]);
+    if (dup.rows.length > 0) {
+      return res.status(400).json({ success: false, message: 'An account with this email already exists.' });
+    }
+    const hash = await bcrypt.hash(v.pwd, await bcrypt.genSalt(10));
+    const insert = await pool.query(
+      `INSERT INTO users (full_name, email, password_hash, role, department, phone_number)
+       VALUES ($1, $2, $3, 'MANAGEMENT', 'Management', $4)
+       RETURNING ${MANAGEMENT_FIELDS}`,
+      [v.cleanName, v.cleanEmail, hash, v.cleanPhone]
+    );
+    return res.status(201).json({ success: true, message: 'Management account created.', management: insert.rows[0] });
+  } catch (error) {
+    console.error('addManagement error:', error);
+    return res.status(500).json({ success: false, message: 'Internal server error creating management account.' });
+  }
+};
+
+const saveManagement = async (req, res) => {
+  try {
+    const id = parseInt(req.body.id, 10);
+    if (!Number.isInteger(id)) return res.status(400).json({ success: false, message: 'Account id is required.' });
+    const v = validateManagementInput(req.body, { requirePassword: false });
+    if (v.error) return res.status(400).json({ success: false, message: v.error });
+    const dup = await pool.query('SELECT id FROM users WHERE LOWER(email) = $1 AND id != $2', [v.cleanEmail, id]);
+    if (dup.rows.length > 0) {
+      return res.status(400).json({ success: false, message: 'Another account already uses this email.' });
+    }
+    let result;
+    if (v.pwd) {
+      const hash = await bcrypt.hash(v.pwd, await bcrypt.genSalt(10));
+      result = await pool.query(
+        `UPDATE users SET full_name = $1, email = $2, phone_number = $3, password_hash = $4,
+           token_version = COALESCE(token_version, 0) + 1, updated_at = NOW()
+         WHERE id = $5 AND role = 'MANAGEMENT' RETURNING ${MANAGEMENT_FIELDS}`,
+        [v.cleanName, v.cleanEmail, v.cleanPhone, hash, id]
+      );
+    } else {
+      result = await pool.query(
+        `UPDATE users SET full_name = $1, email = $2, phone_number = $3, updated_at = NOW()
+         WHERE id = $4 AND role = 'MANAGEMENT' RETURNING ${MANAGEMENT_FIELDS}`,
+        [v.cleanName, v.cleanEmail, v.cleanPhone, id]
+      );
+    }
+    if (result.rows.length === 0) return res.status(404).json({ success: false, message: 'Management account not found.' });
+    return res.status(200).json({ success: true, message: 'Management account updated.', management: result.rows[0] });
+  } catch (error) {
+    console.error('saveManagement error:', error);
+    return res.status(500).json({ success: false, message: 'Internal server error updating management account.' });
+  }
+};
+
 module.exports = {
+  addManagement,
+  saveManagement,
   getAllStaff,
   saveHod,
   addDean,

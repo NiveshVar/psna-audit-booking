@@ -14,9 +14,10 @@ import {
   ShieldCheck,
   Send,
   CalendarDays,
+  FileText,
 } from 'lucide-react'
 import Navbar from './Navbar'
-import { HorizontalDateSelector } from './DatePicker'
+import { CalendarCard } from './DatePicker'
 import { HALLS, mergeAuditoriumsWithHalls } from '../data/halls'
 import { DEPARTMENTS, getHodForDepartment } from '../data/departments'
 import { useBooking } from '../context/BookingContext'
@@ -24,6 +25,7 @@ import { PageHeader } from './ui/app-shell'
 import { DialogModal } from './ui/sheet'
 import { Button } from './ui/button'
 import { NotificationBanner } from './ui/feedback'
+import { formatTime12h } from '../utils/bookingFormatters'
 
 function timeToMinutes(timeStr) {
   if (!timeStr) return 0
@@ -131,6 +133,33 @@ export default function BookingPage() {
   const [posterRawFile, setPosterRawFile] = useState(null)
   const [posterError, setPosterError] = useState('')
 
+  // Signed permission letter: required for department accounts, optional for Principal / Management
+  const [letterRawFile, setLetterRawFile] = useState(null)
+  const [letterError, setLetterError] = useState('')
+  const isDepartment = String(currentUser?.role || '').toUpperCase() === 'HOD'
+  const requesterLabel = isDepartment
+    ? currentUser?.department || 'Department'
+    : currentUser?.role === 'MANAGEMENT'
+    ? 'Management'
+    : 'Principal'
+
+  const handleLetterChange = (e) => {
+    setLetterError('')
+    const file = e.target.files?.[0]
+    e.target.value = ''
+    if (!file) return
+    const okType = /\.(pdf|jpe?g|png)$/i.test(file.name) && /^(application\/pdf|image\/(jpeg|png))$/i.test(file.type)
+    if (!okType) {
+      setLetterError('Upload the letter as a PDF, JPG or PNG file.')
+      return
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      setLetterError('The letter must be 5 MB or smaller.')
+      return
+    }
+    setLetterRawFile(file)
+  }
+
   // Submission & Feedback State
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [submissionSuccess, setSubmissionSuccess] = useState(null)
@@ -205,25 +234,26 @@ export default function BookingPage() {
   }
 
   // Real-time conflict checking
-  const getSlotStatusInfo = (hallId, dateStr, sessionId = null, customStart = null, customEnd = null) => {
+  // Active (not cancelled / rejected) bookings for one hall on one day
+  const getActiveBookingsFor = (hallId, dateStr) => {
     const matchedAud =
       venues.find((h) => h.id === hallId || String(h.dbId) === String(hallId)) || venues[0] || HALLS[0]
     const matchedName = matchedAud.name.toLowerCase()
-
-    const activeBookings = requests.filter((r) => {
-      const isSameDate = r.date === dateStr
+    return requests.filter((r) => {
       const rAudName = (r.auditoriumName || '').toLowerCase()
       const isSameHall =
         r.auditoriumId === hallId ||
         (matchedAud.dbId != null && r.dbAuditoriumId === matchedAud.dbId) ||
         (rAudName && matchedName && (rAudName === matchedName || rAudName.includes(matchedName.split(' ')[0]) || matchedName.includes(rAudName.split(' ')[0])))
-
       const isCancelledOrRejected = [
         'CANCELLED', 'REJECTED', 'REJECTED_BY_DEAN', 'REJECTED_BY_PRINCIPAL', 'REJECTED_BY_HALL_ADMIN'
       ].includes(r.rawStatus) || r.overallStatus === 'REJECTED'
-
-      return isSameDate && isSameHall && !isCancelledOrRejected
+      return r.date === dateStr && isSameHall && !isCancelledOrRejected
     })
+  }
+
+  const getSlotStatusInfo = (hallId, dateStr, sessionId = null, customStart = null, customEnd = null) => {
+    const activeBookings = getActiveBookingsFor(hallId, dateStr)
 
     if (activeBookings.length === 0) {
       return { statusType: 'GREEN', statusLabel: 'Available', booking: null }
@@ -303,7 +333,7 @@ export default function BookingPage() {
     if (pendingConflict) {
       let label = 'Under Pending Approval'
       if (pendingConflict.rawStatus === 'PENDING_DEAN') label = 'Pending – Dean Approval'
-      else if (pendingConflict.rawStatus === 'PENDING_PRINCIPAL') label = 'Pending – Principal Approval'
+      else if (pendingConflict.rawStatus === 'PENDING_PRINCIPAL') label = 'Pending – Dean Approval'
       else if (pendingConflict.rawStatus === 'PENDING_HALL_ADMIN' || pendingConflict.rawStatus === 'PENDING_ADMIN') label = 'Pending – Hall Admin Approval'
 
       return { statusType: 'YELLOW', statusLabel: label, booking: pendingConflict }
@@ -372,10 +402,10 @@ export default function BookingPage() {
   )
   const isStage3Complete = Boolean(
     eventName.trim().length > 0 &&
-    staffName.trim().length > 0 &&
-    cleanStaffPhone.length === 10
+    (!isDepartment || (staffName.trim().length > 0 && cleanStaffPhone.length === 10))
   )
-  const isStage4Complete = Boolean(posterData || posterRawFile)
+  // Documents: the signed letter is the only required file, and only for departments
+  const isStage4Complete = isDepartment ? Boolean(letterRawFile) : true
 
   const stagesList = [
     {
@@ -410,8 +440,8 @@ export default function BookingPage() {
       id: 'poster',
       sectionId: 'section-poster',
       num: 4,
-      title: 'Event Poster',
-      subtitle: posterData ? 'Poster Uploaded' : 'Upload Image',
+      title: 'Letter & Poster',
+      subtitle: letterRawFile ? 'Letter attached' : isDepartment ? 'Upload letter' : 'Optional',
       isComplete: isStage4Complete,
     },
   ]
@@ -463,13 +493,13 @@ export default function BookingPage() {
       document.getElementById('section-event')?.scrollIntoView({ behavior: 'smooth', block: 'center' })
       return
     }
-    if (!staffName.trim()) {
-      setStepError('Please enter the Staff Coordinator Name in charge of this event.')
+    if (isDepartment && !staffName.trim()) {
+      setStepError('Please enter the name of the staff member raising this booking.')
       document.getElementById('section-event')?.scrollIntoView({ behavior: 'smooth', block: 'center' })
       return
     }
-    if (cleanStaffPhone.length !== 10) {
-      setStepError('Please enter a valid 10-digit Staff Contact Phone Number.')
+    if ((isDepartment || cleanStaffPhone.length > 0) && cleanStaffPhone.length !== 10) {
+      setStepError('Please enter a valid 10-digit staff phone number.')
       document.getElementById('section-event')?.scrollIntoView({ behavior: 'smooth', block: 'center' })
       return
     }
@@ -479,9 +509,9 @@ export default function BookingPage() {
       return
     }
 
-    // 4. Validate Poster
-    if (!posterData && !posterRawFile) {
-      setStepError('Institutional policy requires an Official Event Poster to be uploaded prior to submission.')
+    // 4. Signed letter (departments only; the poster is optional for everyone)
+    if (isDepartment && !letterRawFile) {
+      setStepError('Please upload the permission letter signed by the Principal.')
       document.getElementById('section-poster')?.scrollIntoView({ behavior: 'smooth', block: 'center' })
       return
     }
@@ -522,7 +552,7 @@ export default function BookingPage() {
         date: dKey,
         auditoriumName: selectedHall.name,
       })
-      setStepError('Cannot submit booking because this slot is confirmed booked by another department.')
+      setStepError('This slot is already booked. Please choose another session or date.')
       return
     }
 
@@ -557,12 +587,13 @@ export default function BookingPage() {
         posterUrl: posterData?.url || null,
         posterName: posterData?.name || null,
         posterFile: posterRawFile,
+        letterFile: letterRawFile,
       })
 
       setSubmissionSuccess({
         type: 'pipeline',
         reqId: newReq.id,
-        msg: `Request ${newReq.id} submitted successfully! It is now awaiting Principal sanction, followed by Dean review and Hall Admin confirmation.`,
+        msg: `Request ${newReq.id} has been sent to the Dean for approval. You will be notified when it is decided.`,
       })
 
       // Reset form
@@ -573,6 +604,7 @@ export default function BookingPage() {
       setParticipantCount('')
       setPosterData(null)
       setPosterRawFile(null)
+      setLetterRawFile(null)
       window.scrollTo({ top: 0, behavior: 'smooth' })
     } catch (err) {
       console.error('Error submitting booking:', err)
@@ -703,7 +735,7 @@ export default function BookingPage() {
                       Campus Auditorium &amp; Reservation Date
                     </h2>
                     <p className="text-xs text-[#475569] mt-0.5">
-                      Choose the campus venue and pick your target date on the live availability strip.
+                      Choose the campus venue and pick your date on the colour-coded availability calendar.
                     </p>
                   </div>
                 </div>
@@ -770,13 +802,96 @@ export default function BookingPage() {
                 })}
               </div>
 
-              <HorizontalDateSelector
-                selectedDate={selectedDate}
-                onSelectDate={(newDate) => setSelectedDate(newDate)}
-                disablePast={true}
-                getSlotStatus={(dStr) => getSlotStatusInfo(selectedHallId, dStr)}
-                onJumpToToday={handleJumpToToday}
-              />
+              {/* Full month calendar: every day colour-coded by availability for the selected hall */}
+              <div className="grid grid-cols-1 md:grid-cols-[minmax(0,420px)_1fr] gap-4 items-start">
+                <CalendarCard
+                  selectedDate={selectedDate}
+                  onSelectDate={(newDate) => setSelectedDate(newDate)}
+                  disablePast={true}
+                  getSlotStatus={(dStr) => getSlotStatusInfo(selectedHallId, dStr)}
+                  showLegend={true}
+                  className="max-w-[420px] md:mx-0"
+                />
+
+                {(() => {
+                  const dayStatus = getSlotStatusInfo(selectedHallId, dKey)
+                  const tone =
+                    dayStatus.statusType === 'RED'
+                      ? 'bg-[#FEE2E2] text-[#991B1B] border-[#FCA5A5]'
+                      : dayStatus.statusType === 'YELLOW'
+                      ? 'bg-[#FFEDD5] text-[#9A3412] border-[#FDBA74]'
+                      : 'bg-[#DCFCE7] text-[#14532D] border-[#86EFAC]'
+                  const hint =
+                    dayStatus.statusType === 'RED'
+                      ? 'A booking is already confirmed on this day. Check the sessions below for any free slot, or pick another date.'
+                      : dayStatus.statusType === 'YELLOW'
+                      ? 'Another request is awaiting approval on this day. You can still check the sessions below.'
+                      : 'No bookings yet on this day. Choose a session below.'
+                  return (
+                    <div className="rounded-2xl border border-[#E2E8F0] bg-[#F7F9FB] p-4 space-y-3">
+                      <div className="text-[11px] font-bold text-[#475569] uppercase tracking-wider">
+                        Selected Date
+                      </div>
+                      <div className="text-lg font-bold text-[#0F172A] leading-tight">
+                        {selectedDate.toLocaleDateString('en-IN', {
+                          weekday: 'long',
+                          day: 'numeric',
+                          month: 'long',
+                          year: 'numeric',
+                        })}
+                      </div>
+                      <div className="text-xs font-medium text-[#475569]">{selectedHall.name}</div>
+                      <span
+                        className={`inline-flex items-center px-2.5 py-1 rounded-full border text-xs font-bold ${tone}`}
+                      >
+                        {dayStatus.statusLabel}
+                      </span>
+                      <p className="text-xs text-[#475569] leading-relaxed">{hint}</p>
+                      {(() => {
+                        const dayBookings = getActiveBookingsFor(selectedHallId, dKey).sort((a, b) =>
+                          String(a.startTime || '').localeCompare(String(b.startTime || ''))
+                        )
+                        if (dayBookings.length === 0) return null
+                        return (
+                          <ul className="space-y-2 pt-1">
+                            {dayBookings.map((b) => {
+                              const confirmed = b.rawStatus === 'CONFIRMED'
+                              return (
+                                <li
+                                  key={b.dbId ?? b.id}
+                                  className={`rounded-xl border px-3 py-2 text-xs ${
+                                    confirmed ? 'bg-[#FEF2F2] border-[#FECACA]' : 'bg-[#FFFBEB] border-[#FDE68A]'
+                                  }`}
+                                >
+                                  <p className="font-semibold text-[#0F172A]">
+                                    {b.department} · {b.eventName}
+                                  </p>
+                                  <p className="text-[#475569] mt-0.5">
+                                    {b.startTime && b.endTime
+                                      ? `${formatTime12h(b.startTime)} – ${formatTime12h(b.endTime)}`
+                                      : b.periodName}
+                                    {b.bookingStaffName ? ` · ${b.bookingStaffName}` : ''}
+                                  </p>
+                                  <p className={`mt-0.5 font-semibold ${confirmed ? 'text-[#991B1B]' : 'text-[#92400E]'}`}>
+                                    {confirmed ? 'Booked' : 'Awaiting Dean approval'}
+                                  </p>
+                                </li>
+                              )
+                            })}
+                          </ul>
+                        )
+                      })()}
+                      <button
+                        type="button"
+                        onClick={handleJumpToToday}
+                        className="text-xs font-semibold text-[#234060] hover:underline"
+                      >
+                        Jump to today
+                      </button>
+                    </div>
+                  )
+                })()}
+              </div>
             </section>
 
             {/* SECTION 2: TIME SLOT & SESSION SCHEDULE */}
@@ -966,7 +1081,7 @@ export default function BookingPage() {
                 </span>
                 <div>
                   <h2 className="text-base sm:text-lg font-bold text-[#0F172A]">
-                    Event &amp; Faculty Coordinator Details
+                    Event &amp; Staff Details
                   </h2>
                   <p className="text-xs text-[#475569] mt-0.5">
                     Provide official event details and faculty coordinator contact information.
@@ -980,17 +1095,29 @@ export default function BookingPage() {
                     <label className="block text-[11px] font-bold text-[#475569] mb-1.5 uppercase tracking-wider">
                       ORGANIZING DEPARTMENT *
                     </label>
-                    <select
-                      value={selectedDepartment}
-                      onChange={(e) => setSelectedDepartment(e.target.value)}
-                      className="w-full h-10.5 rounded-xl border border-[#CBD5E1] bg-white px-3.5 text-xs sm:text-sm font-semibold text-[#0F172A] outline-none focus:border-[#234060] focus:ring-2 focus:ring-[#234060]/15 transition"
-                    >
-                      {DEPARTMENTS.map((dept) => (
-                        <option key={dept.name} value={dept.name}>
-                          {dept.name}
-                        </option>
-                      ))}
-                    </select>
+                    {currentUser?.department || !isDepartment ? (
+                      // Department comes from the signed-in account and is submitted as-is, so it is not editable
+                      <input
+                        type="text"
+                        value={requesterLabel}
+                        readOnly
+                        disabled
+                        title="Taken from your login account"
+                        className="w-full h-10.5 rounded-xl border border-[#E2E8F0] bg-[#F1F5F9] px-3.5 text-xs sm:text-sm font-semibold text-[#475569] cursor-not-allowed select-none outline-none"
+                      />
+                    ) : (
+                      <select
+                        value={selectedDepartment}
+                        onChange={(e) => setSelectedDepartment(e.target.value)}
+                        className="w-full h-10.5 rounded-xl border border-[#CBD5E1] bg-white px-3.5 text-xs sm:text-sm font-semibold text-[#0F172A] outline-none focus:border-[#234060] focus:ring-2 focus:ring-[#234060]/15 transition"
+                      >
+                        {DEPARTMENTS.map((dept) => (
+                          <option key={dept.name} value={dept.name}>
+                            {dept.name}
+                          </option>
+                        ))}
+                      </select>
+                    )}
                   </div>
 
                   <div>
@@ -999,7 +1126,7 @@ export default function BookingPage() {
                     </label>
                     <input
                       type="text"
-                      value={currentUser?.role === 'HOD' ? (currentUser?.name || getHodForDepartment(selectedDepartment)) : getHodForDepartment(selectedDepartment)}
+                      value={currentUser?.name || requesterLabel}
                       readOnly
                       disabled
                       className="w-full h-10.5 rounded-xl border border-[#E2E8F0] bg-[#F1F5F9] px-3.5 text-xs sm:text-sm font-semibold text-[#475569] cursor-not-allowed select-none outline-none"
@@ -1023,7 +1150,7 @@ export default function BookingPage() {
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div>
                     <label className="block text-[11px] font-bold text-[#475569] mb-1.5 uppercase tracking-wider">
-                      STAFF COORDINATOR NAME *
+                      {isDepartment ? 'STAFF NAME (RAISING THE BOOKING) *' : 'CONTACT NAME (OPTIONAL)'}
                     </label>
                     <div className="relative">
                       <input
@@ -1039,7 +1166,7 @@ export default function BookingPage() {
 
                   <div>
                     <label className="block text-[11px] font-bold text-[#475569] mb-1.5 uppercase tracking-wider">
-                      STAFF PHONE NUMBER (10 DIGITS) *
+                      {isDepartment ? 'STAFF PHONE NUMBER *' : 'CONTACT PHONE (OPTIONAL)'}
                     </label>
                     <div className="relative">
                       <input
@@ -1096,10 +1223,12 @@ export default function BookingPage() {
                 </span>
                 <div>
                   <h2 className="text-base sm:text-lg font-bold text-[#0F172A]">
-                    Official Event Poster
+                    Letter & Poster
                   </h2>
                   <p className="text-xs text-[#475569] mt-0.5">
-                    Attach the official event poster for administrative review. Auditorium arrangements are managed internally by Hall Admin.
+                    {isDepartment
+                      ? 'Attach the permission letter signed by the Principal. The poster is optional.'
+                      : 'Both the letter and the poster are optional.'}
                   </p>
                 </div>
               </div>
@@ -1107,9 +1236,66 @@ export default function BookingPage() {
               <div className="max-w-lg space-y-3">
                 <div className="flex items-center justify-between">
                   <label className="text-[11px] font-bold text-[#0F172A] uppercase tracking-wider">
-                    Official Event Poster *
+                    {isDepartment ? 'Signed permission letter *' : 'Permission letter (optional)'}
                   </label>
-                  <span className="text-[11px] text-[#475569]">JPG, JPEG, PNG (Max 5MB)</span>
+                  <span className="text-[11px] text-[#475569]">PDF, JPG, PNG (max 5 MB)</span>
+                </div>
+                {letterError && <p className="text-xs text-red-600 font-semibold">{letterError}</p>}
+                {letterRawFile ? (
+                  <div className="flex items-center justify-between gap-3 rounded-xl border border-[#E2E8F0] bg-[#F7F9FB] px-3.5 py-3">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <FileText className="w-5 h-5 text-[#234060] shrink-0" />
+                      <div className="min-w-0">
+                        <p className="text-sm font-semibold text-[#0F172A] truncate">{letterRawFile.name}</p>
+                        <p className="text-[11px] text-[#64748B]">{(letterRawFile.size / 1024).toFixed(0)} KB</p>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        // Let the requester check they attached the right file before submitting
+                        const url = URL.createObjectURL(letterRawFile)
+                        window.open(url, '_blank')
+                        setTimeout(() => URL.revokeObjectURL(url), 60000)
+                      }}
+                      className="h-8 px-2.5 rounded-lg text-xs font-semibold text-[#234060] hover:bg-[#EEF3F8] shrink-0"
+                    >
+                      View
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setLetterRawFile(null)}
+                      aria-label="Remove letter"
+                      className="w-8 h-8 rounded-lg text-red-600 hover:bg-red-50 flex items-center justify-center shrink-0"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
+                ) : (
+                  <label className="flex items-center gap-3 p-4 rounded-xl border-2 border-dashed border-[#CBD5E1] hover:border-[#234060] bg-[#F7F9FB] hover:bg-[#EEF3F8]/60 transition cursor-pointer">
+                    <div className="w-10 h-10 rounded-xl bg-[#EEF3F8] border border-[#234060]/15 text-[#234060] flex items-center justify-center shrink-0">
+                      <Upload className="w-5 h-5" />
+                    </div>
+                    <div>
+                      <p className="font-semibold text-sm text-[#0F172A]">Upload letter</p>
+                      <p className="text-xs text-[#475569]">Scan or photo of the letter signed by the Principal</p>
+                    </div>
+                    <input
+                      type="file"
+                      accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png"
+                      onChange={handleLetterChange}
+                      className="hidden"
+                    />
+                  </label>
+                )}
+              </div>
+
+              <div className="max-w-lg space-y-3 pt-2">
+                <div className="flex items-center justify-between">
+                  <label className="text-[11px] font-bold text-[#0F172A] uppercase tracking-wider">
+                    Event poster (optional)
+                  </label>
+                  <span className="text-[11px] text-[#475569]">JPG, PNG (max 5 MB)</span>
                 </div>
 
                 {posterError && (
@@ -1117,14 +1303,12 @@ export default function BookingPage() {
                 )}
 
                 {!posterData ? (
-                  <label className="flex flex-col items-center justify-center p-7 rounded-2xl border-2 border-dashed border-[#CBD5E1] hover:border-[#234060] bg-[#F7F9FB] hover:bg-[#EEF3F8]/60 transition cursor-pointer min-h-[220px] text-center">
+                  <label className="flex flex-col items-center justify-center p-6 rounded-2xl border-2 border-dashed border-[#CBD5E1] hover:border-[#234060] bg-[#F7F9FB] hover:bg-[#EEF3F8]/60 transition cursor-pointer min-h-[160px] text-center">
                     <div className="w-12 h-12 rounded-2xl bg-[#EEF3F8] border border-[#234060]/15 text-[#234060] flex items-center justify-center mb-3">
                       <Upload className="w-5.5 h-5.5" />
                     </div>
-                    <p className="font-bold text-sm text-[#0F172A]">Click to browse poster image</p>
-                    <p className="text-xs text-[#475569] mt-1 max-w-xs leading-relaxed">
-                      Upload a JPG, JPEG, or PNG poster for administrative review and event scheduling.
-                    </p>
+                    <p className="font-bold text-sm text-[#0F172A]">Upload poster</p>
+                    <p className="text-xs text-[#475569] mt-1 max-w-xs leading-relaxed">Optional</p>
                     <input
                       type="file"
                       accept=".jpg,.jpeg,.png,image/jpeg,image/png"
@@ -1214,24 +1398,38 @@ export default function BookingPage() {
 
                 <div className="p-2.5 rounded-xl bg-[#F7F9FB] border border-[#E2E8F0] text-xs">
                   <span className="text-[10px] font-bold uppercase tracking-wider text-[#475569] block">
-                    Event &amp; Coordinator
+                    Event &amp; Staff
                   </span>
                   <strong className="text-xs font-bold text-[#0F172A] mt-0.5 block truncate">
                     {eventName || '— Enter event title'}
                   </strong>
                   <span className="text-[11px] text-[#475569] block truncate mt-0.5">
-                    {staffName || 'Coordinator pending'} {staffPhone ? `· ${staffPhone}` : ''}
+                    {staffName || (isDepartment ? 'Staff name pending' : 'No contact added')} {staffPhone ? `· ${staffPhone}` : ''}
                   </span>
                   <span className="text-[10px] text-[#475569] block mt-0.5 truncate">
-                    Dept: {currentUser?.department || selectedDepartment}
+                    Booked by: {requesterLabel}
                   </span>
                 </div>
 
-                {/* Poster Preview Thumbnail */}
+                {/* Attachments */}
                 <div className="pt-2 border-t border-[#EDF2F7] space-y-1.5">
                   <span className="text-[10px] font-bold text-[#475569] uppercase tracking-wider block">
-                    Poster Attachment
+                    Attachments
                   </span>
+                  <div
+                    className={`p-2.5 rounded-xl text-[11px] border flex items-center gap-2 ${
+                      letterRawFile
+                        ? 'bg-[#F7F9FB] border-[#E2E8F0] text-[#0F172A]'
+                        : isDepartment
+                        ? 'bg-amber-50 border-amber-200 text-amber-900'
+                        : 'bg-[#F7F9FB] border-dashed border-[#CBD5E1] text-[#475569]'
+                    }`}
+                  >
+                    <FileText className="w-3.5 h-3.5 shrink-0" />
+                    <span className="truncate">
+                      {letterRawFile ? letterRawFile.name : isDepartment ? 'Signed letter required' : 'No letter (optional)'}
+                    </span>
+                  </div>
                   {posterData?.url ? (
                     <div className="rounded-xl overflow-hidden border border-[#E2E8F0] bg-[#F7F9FB] max-h-24 flex items-center justify-center">
                       <img
@@ -1242,7 +1440,7 @@ export default function BookingPage() {
                     </div>
                   ) : (
                     <div className="p-2.5 text-center bg-[#F7F9FB] rounded-xl text-[11px] text-[#475569] border border-dashed border-[#CBD5E1]">
-                      No poster uploaded yet (Section 4)
+                      No poster (optional)
                     </div>
                   )}
                 </div>
@@ -1273,7 +1471,7 @@ export default function BookingPage() {
                 <div className="px-3 py-2 rounded-xl bg-[#EEF3F8]/80 border border-[#234060]/15 text-[11px]">
                   <p className="font-bold text-[#234060] flex items-center gap-1.5">
                     <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
-                    <span>HOD → Principal → Dean → Hall Admin</span>
+                    <span>Department → Dean → Hall Admin</span>
                   </p>
                 </div>
 

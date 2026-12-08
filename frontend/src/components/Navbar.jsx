@@ -1,6 +1,7 @@
 import { NavLink, useNavigate, useLocation } from 'react-router-dom'
 import { useBooking } from '../context/BookingContext'
-import { Home, Calendar, LayoutDashboard, ClipboardList, History, Settings } from 'lucide-react'
+import { Home, Calendar, LayoutDashboard, ClipboardList, History, Settings, ShieldCheck } from 'lucide-react'
+import { getHomeRouteForRole } from '../utils/roleRoutes'
 import { PortalHeader } from './ui/app-shell'
 import { getDepartmentByName, formatDepartmentLabel } from '../data/departments'
 import NotificationBell from './NotificationBell'
@@ -17,7 +18,7 @@ export default function Navbar() {
 
   const role = currentUser?.role
   const isHallAdmin = role === 'AUDITORIUM HEAD' || role === 'ADMIN'
-  const isPrincipal = role === 'PRINCIPAL'
+  const isOversight = role === 'PRINCIPAL' || role === 'MANAGEMENT'
   const isDean = role === 'DEAN'
   const isHod = role === 'HOD'
 
@@ -31,30 +32,23 @@ export default function Navbar() {
       { to: '/overall-booking', label: 'All Bookings', icon: ClipboardList },
       { to: '/profile?tab=settings', label: 'Settings', icon: Settings }
     )
-  } else if (isPrincipal) {
+  } else if (isOversight) {
     navLinks.push(
-      { to: '/profile', label: 'Approvals', icon: LayoutDashboard },
-      { to: '/booking', label: 'Calendar', icon: Calendar },
-      { to: '/overall-booking', label: 'All Bookings', icon: ClipboardList }
+      { to: '/overview', label: 'Overview', icon: LayoutDashboard },
+      { to: '/booking', label: 'Book a Hall', icon: Calendar },
+      { to: '/overall-booking', label: 'Calendar', icon: ClipboardList }
     )
   } else if (isHallAdmin) {
     navLinks.push(
       { to: '/profile', label: 'Operations', icon: LayoutDashboard },
-      { to: '/booking', label: 'Book Venue', icon: Calendar },
       { to: '/overall-booking', label: 'All Bookings', icon: ClipboardList },
-      { to: '/profile?tab=history', label: 'Event History', icon: History }
+      { to: '/profile?tab=history', label: 'Event History', icon: History },
+      { to: '/administration', label: 'Administration', icon: ShieldCheck }
     )
   } else if (isDean) {
     navLinks.push(
       { to: '/dean-dashboard', label: 'Approvals', icon: LayoutDashboard },
-      { to: '/booking', label: 'Calendar', icon: Calendar },
       { to: '/overall-booking', label: 'All Bookings', icon: ClipboardList }
-    )
-  } else {
-    navLinks.push(
-      { to: '/home', label: 'Home', icon: Home },
-      { to: '/booking', label: 'Book Venue', icon: Calendar },
-      { to: '/profile', label: 'Dashboard', icon: LayoutDashboard }
     )
   }
 
@@ -104,14 +98,16 @@ export default function Navbar() {
     }
   })
 
-  const portalBadge = isHallAdmin
+  const roleName = isHallAdmin
     ? 'Hall Admin'
-    : isPrincipal
+    : role === 'PRINCIPAL'
     ? 'Principal'
+    : role === 'MANAGEMENT'
+    ? 'Management'
     : isDean
     ? 'Dean'
     : isHod
-    ? 'HOD Portal'
+    ? 'Department'
     : null
 
   const hodDeptCode = isHod && currentUser?.department
@@ -121,27 +117,17 @@ export default function Navbar() {
     ? formatDepartmentLabel(currentUser.department)
     : null
 
-  const compactUserRole = isHallAdmin
-    ? 'Hall Admin'
-    : isPrincipal
-    ? 'Principal'
-    : isDean
-    ? 'Dean'
-    : isHod
-    ? hodDeptCode
-      ? `HOD · ${hodDeptCode}`
-      : 'Department HOD'
-    : currentUser?.role || ''
+  const compactUserRole = isHod ? (hodDeptCode ? `Department · ${hodDeptCode}` : 'Department') : roleName || ''
 
   const displayUserName = isHod ? (hodDeptLabel || currentUser?.name || compactUserRole) : (currentUser?.name || compactUserRole)
   const displayAvatarLetter = isHod && hodDeptCode ? hodDeptCode.charAt(0).toUpperCase() : currentUser?.avatarLetter
 
-  const defaultHomeRoute = isHallAdmin || isPrincipal ? '/profile' : isDean ? '/dean-dashboard' : '/home'
+  const defaultHomeRoute = getHomeRouteForRole(role)
 
   return (
     <PortalHeader
       brandTitle="PSNA Auditorium"
-      portalBadge={portalBadge}
+      portalBadge={roleName}
       showLogoImage={true}
       onBrandClick={() => navigate(defaultHomeRoute)}
       navItems={navItems}

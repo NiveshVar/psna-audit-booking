@@ -1,5 +1,4 @@
 const pool = require('../config/db');
-const bcrypt = require('bcryptjs');
 const path = require('path');
 const fs = require('fs');
 const { formatDepartmentHodLabel } = require('../utils/hodLabel');
@@ -72,7 +71,7 @@ async function autoMigrate() {
       DO $$
       BEGIN
         IF NOT EXISTS (SELECT 1 FROM pg_type WHERE typname = 'user_role') THEN
-          CREATE TYPE user_role AS ENUM ('HOD', 'DEAN', 'PRINCIPAL', 'ADMIN', 'SUPER_HEAD', 'SUPER_ADMIN', 'TECHNICIAN');
+          CREATE TYPE user_role AS ENUM ('HOD', 'DEAN', 'PRINCIPAL', 'ADMIN', 'SUPER_HEAD', 'SUPER_ADMIN', 'TECHNICIAN', 'MANAGEMENT');
         ELSE
           -- Ensure all possible enum values are present
           IF NOT EXISTS (SELECT 1 FROM pg_enum e JOIN pg_type t ON e.enumtypid = t.oid WHERE t.typname = 'user_role' AND e.enumlabel = 'SUPER_HEAD') THEN
@@ -83,6 +82,9 @@ async function autoMigrate() {
           END IF;
           IF NOT EXISTS (SELECT 1 FROM pg_enum e JOIN pg_type t ON e.enumtypid = t.oid WHERE t.typname = 'user_role' AND e.enumlabel = 'TECHNICIAN') THEN
             ALTER TYPE user_role ADD VALUE 'TECHNICIAN';
+          END IF;
+          IF NOT EXISTS (SELECT 1 FROM pg_enum e JOIN pg_type t ON e.enumtypid = t.oid WHERE t.typname = 'user_role' AND e.enumlabel = 'MANAGEMENT') THEN
+            ALTER TYPE user_role ADD VALUE 'MANAGEMENT';
           END IF;
         END IF;
 
@@ -336,19 +338,11 @@ async function autoMigrate() {
       console.log('✅ Seeded default auditoriums.');
     }
 
-    // 9. Ensure Super Head admin account exists in database
-    const superHeadCount = await pool.query("SELECT COUNT(*) FROM users WHERE role = 'SUPER_HEAD'");
-    if (parseInt(superHeadCount.rows[0].count, 10) === 0) {
-      const salt = await bcrypt.genSalt(10);
-      const superHeadPasswordHash = await bcrypt.hash('superhead123', salt);
-
-      await pool.query(
-        `INSERT INTO users (full_name, email, password_hash, role, department, phone_number)
-         VALUES ('Super Head Executive', 'superhead123@gmail.com', $1, 'SUPER_HEAD', 'Executive Governance', '9443200001')
-         ON CONFLICT (email) DO NOTHING`,
-        [superHeadPasswordHash]
-      );
-      console.log('✅ Seeded default Super Head account.');
+    // 9. The Hall Admin is the system administrator (the separate Super Head role is retired).
+    //    No default credentials are seeded; create or reset the account with `npm run admin:reset`.
+    const adminCount = await pool.query("SELECT COUNT(*) FROM users WHERE role = 'ADMIN'");
+    if (parseInt(adminCount.rows[0].count, 10) === 0) {
+      console.warn('⚠️  No Hall Admin account exists. Create one with: npm run admin:reset -- <email> <password> "<name>"');
     }
 
     // 10. Ensure updated_at column exists in users table
@@ -379,6 +373,44 @@ async function autoMigrate() {
           d.id,
         ]);
       }
+    }
+
+    // 13. Approval flow v2: Department / Principal / Management -> Dean (final) -> Hall Admin assigns technicians
+    await pool.query(`
+      ALTER TABLE bookings ADD COLUMN IF NOT EXISTS letter_data BYTEA;
+      ALTER TABLE bookings ADD COLUMN IF NOT EXISTS letter_mimetype VARCHAR(100);
+      ALTER TABLE bookings ADD COLUMN IF NOT EXISTS letter_filename VARCHAR(255);
+
+      CREATE TABLE IF NOT EXISTS event_reports (
+        id SERIAL PRIMARY KEY,
+        booking_id INT NOT NULL REFERENCES bookings(id) ON DELETE CASCADE,
+        reported_by INT NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
+        reporter_role VARCHAR(30) NOT NULL,
+        report_type VARCHAR(30) NOT NULL DEFAULT 'NO_SHOW',
+        remarks TEXT,
+        status VARCHAR(20) NOT NULL DEFAULT 'SUBMITTED',
+        forwarded_by INT REFERENCES users(id),
+        forwarded_at TIMESTAMP WITH TIME ZONE,
+        dean_remarks TEXT,
+        created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+        UNIQUE (booking_id, reported_by)
+      );
+      CREATE INDEX IF NOT EXISTS idx_event_reports_status ON event_reports (status, created_at DESC);
+      ALTER TABLE event_reports ADD COLUMN IF NOT EXISTS cancelled_by INT REFERENCES users(id);
+      ALTER TABLE event_reports ADD COLUMN IF NOT EXISTS cancelled_at TIMESTAMP WITH TIME ZONE;
+      ALTER TABLE event_reports ADD COLUMN IF NOT EXISTS cancel_reason TEXT;
+    `);
+
+    // Requests caught mid-way in the retired Principal step now wait for the Dean,
+    // and Dean-approved requests awaiting the retired Hall Admin confirmation are confirmed.
+    const movedToDean = await pool.query(
+      "UPDATE bookings SET status = 'PENDING_DEAN', updated_at = NOW() WHERE status IN ('PENDING_PRINCIPAL', 'APPROVED_BY_PRINCIPAL') RETURNING id"
+    );
+    const movedToConfirmed = await pool.query(
+      "UPDATE bookings SET status = 'CONFIRMED', updated_at = NOW() WHERE status IN ('APPROVED_BY_DEAN', 'PENDING_ADMIN', 'ADMIN_CHECKING', 'ARRANGEMENTS_CHECKED') RETURNING id"
+    );
+    if (movedToDean.rowCount || movedToConfirmed.rowCount) {
+      console.log(`✅ Approval flow v2: ${movedToDean.rowCount} request(s) moved to Dean, ${movedToConfirmed.rowCount} confirmed.`);
     }
 
     console.log('✅ Database auto-migration completed successfully.');

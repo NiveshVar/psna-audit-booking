@@ -5,24 +5,14 @@ import LoginPage from './components/LoginPage'
 import HomePage from './components/HomePage'
 import BookingPage from './components/BookingPage'
 import ProfilePage from './components/ProfilePage'
-import DeanLoginPage from './components/DeanLoginPage'
 import DeanDashboard from './components/DeanDashboard'
-import PrincipalLoginPage from './components/PrincipalLoginPage'
-import HallAdminLoginPage from './components/HallAdminLoginPage'
-import SuperHeadLoginPage from './components/SuperHeadLoginPage'
 import SuperHeadDashboard from './components/SuperHeadDashboard'
 import OverallBookingPage from './components/OverallBookingPage'
+import OversightDashboard from './components/OversightDashboard'
+import TechnicianDashboard from './components/TechnicianDashboard'
 import PwaInstallPrompt from './components/PwaInstallPrompt'
-
-function getHomeRouteForRole(role) {
-  const upper = String(role || '').toUpperCase().trim()
-  if (upper === 'DEAN') return '/dean-dashboard'
-  if (upper === 'SUPER_HEAD' || upper === 'SUPER_ADMIN') return '/super-head'
-  if (upper === 'PRINCIPAL' || upper === 'ADMIN' || upper === 'AUDITORIUM HEAD') {
-    return '/profile'
-  }
-  return '/home'
-}
+import PublicAvailabilityPage from './components/PublicAvailabilityPage'
+import { getHomeRouteForRole } from './utils/roleRoutes'
 
 function hasValidSessionForUser(user) {
   if (!user) return false
@@ -79,150 +69,75 @@ function RootEntryRoute() {
   return <LoginPage />
 }
 
+// Who can open which page
+const ROLES = {
+  department: ['HOD'],
+  requesters: ['HOD', 'PRINCIPAL', 'MANAGEMENT'],
+  oversight: ['PRINCIPAL', 'MANAGEMENT'],
+  hallAdmin: ['ADMIN', 'AUDITORIUM HEAD'],
+  calendar: ['HOD', 'ADMIN', 'AUDITORIUM HEAD', 'PRINCIPAL', 'MANAGEMENT', 'DEAN'],
+}
+
 function App() {
+  const guard = (element, allowedRoles) => (
+    <ProtectedRoute allowedRoles={allowedRoles} redirectTo="/login">
+      {element}
+    </ProtectedRoute>
+  )
+
   return (
     <>
       <Routes>
-      {/* Super Head Institutional Governance Routes */}
-      <Route path="/super-head-login" element={<PublicOnlyRoute><SuperHeadLoginPage /></PublicOnlyRoute>} />
-      <Route path="/superhead-login" element={<PublicOnlyRoute><SuperHeadLoginPage /></PublicOnlyRoute>} />
-      <Route
-        path="/super-head"
-        element={
-          <ProtectedRoute allowedRoles={['SUPER_HEAD']} redirectTo="/super-head-login">
-            <SuperHeadDashboard />
-          </ProtectedRoute>
-        }
-      />
-      <Route
-        path="/superhead"
-        element={
-          <ProtectedRoute allowedRoles={['SUPER_HEAD']} redirectTo="/super-head-login">
-            <SuperHeadDashboard />
-          </ProtectedRoute>
-        }
-      />
+        {/* Sign-in (old role-specific addresses open the same page) */}
+        <Route path="/" element={<RootEntryRoute />} />
+        {['/login', '/hod-login', '/dean-login', '/dean/login', '/principal-login', '/principal/login',
+          '/hall-admin-login', '/hall-admin/login', '/halladmin-login'].map((path) => (
+          <Route key={path} path={path} element={<PublicOnlyRoute><LoginPage /></PublicOnlyRoute>} />
+        ))}
+        {/* Public hall availability (no sign-in) */}
+        <Route path="/availability" element={<PublicAvailabilityPage />} />
 
-      {/* Primary Authentication Portal & PWA start_url entry */}
-      <Route path="/" element={<RootEntryRoute />} />
-      <Route path="/login" element={<PublicOnlyRoute><LoginPage /></PublicOnlyRoute>} />
-      <Route path="/hod-login" element={<PublicOnlyRoute><LoginPage /></PublicOnlyRoute>} />
+        {/* The separate Super Head sign-in is retired: the Hall Admin administers the system */}
+        <Route path="/super-head-login" element={<Navigate to="/login" replace />} />
+        <Route path="/superhead-login" element={<Navigate to="/login" replace />} />
 
-      {/* Dedicated Dean Portal Routes */}
-      <Route path="/dean-login" element={<PublicOnlyRoute><DeanLoginPage /></PublicOnlyRoute>} />
-      <Route path="/dean/login" element={<PublicOnlyRoute><DeanLoginPage /></PublicOnlyRoute>} />
-      <Route
-        path="/dean-dashboard"
-        element={
-          <ProtectedRoute allowedRoles={['DEAN']} redirectTo="/dean-login">
-            <DeanDashboard />
-          </ProtectedRoute>
-        }
-      />
-      <Route
-        path="/dean/dashboard"
-        element={
-          <ProtectedRoute allowedRoles={['DEAN']} redirectTo="/dean-login">
-            <DeanDashboard />
-          </ProtectedRoute>
-        }
-      />
-      <Route
-        path="/dean"
-        element={
-          <ProtectedRoute allowedRoles={['DEAN']} redirectTo="/dean-login">
-            <DeanDashboard />
-          </ProtectedRoute>
-        }
-      />
+        {/* Department */}
+        <Route path="/home" element={guard(<HomePage />, ROLES.department)} />
+        <Route path="/settings" element={guard(<Navigate to="/profile?tab=settings" replace />, ROLES.department)} />
 
-      {/* Dedicated Principal Portal Routes */}
-      <Route path="/principal-login" element={<PublicOnlyRoute><PrincipalLoginPage /></PublicOnlyRoute>} />
-      <Route path="/principal/login" element={<PublicOnlyRoute><PrincipalLoginPage /></PublicOnlyRoute>} />
-      <Route
-        path="/principal-dashboard"
-        element={
-          <ProtectedRoute allowedRoles={['PRINCIPAL']} redirectTo="/principal-login">
-            <ProfilePage />
-          </ProtectedRoute>
-        }
-      />
-      <Route
-        path="/principal"
-        element={
-          <ProtectedRoute allowedRoles={['PRINCIPAL']} redirectTo="/principal-login">
-            <ProfilePage />
-          </ProtectedRoute>
-        }
-      />
+        {/* Booking form: departments, Principal, Management */}
+        <Route path="/booking" element={guard(<BookingPage />, ROLES.requesters)} />
 
-      {/* Dedicated Hall Admin / Auditorium Head Routes */}
-      <Route path="/hall-admin-login" element={<PublicOnlyRoute><HallAdminLoginPage /></PublicOnlyRoute>} />
-      <Route path="/hall-admin/login" element={<PublicOnlyRoute><HallAdminLoginPage /></PublicOnlyRoute>} />
-      <Route path="/halladmin-login" element={<PublicOnlyRoute><HallAdminLoginPage /></PublicOnlyRoute>} />
-      <Route
-        path="/hall-admin-dashboard"
-        element={
-          <ProtectedRoute allowedRoles={['ADMIN', 'AUDITORIUM HEAD']} redirectTo="/hall-admin-login">
-            <ProfilePage />
-          </ProtectedRoute>
-        }
-      />
-      <Route
-        path="/hall-admin"
-        element={
-          <ProtectedRoute allowedRoles={['ADMIN', 'AUDITORIUM HEAD']} redirectTo="/hall-admin-login">
-            <ProfilePage />
-          </ProtectedRoute>
-        }
-      />
+        {/* Department and Hall Admin workspace */}
+        <Route path="/profile" element={guard(<ProfilePage />, [...ROLES.department, ...ROLES.hallAdmin])} />
+        <Route path="/hall-admin" element={<Navigate to="/profile" replace />} />
+        <Route path="/hall-admin-dashboard" element={<Navigate to="/profile" replace />} />
 
-      {/* Campus Portal Routes (Home, Booking, Dashboard & Requests) */}
-      <Route
-        path="/home"
-        element={
-          <ProtectedRoute allowedRoles={['HOD', 'PRINCIPAL']} redirectTo="/login">
-            <HomePage />
-          </ProtectedRoute>
-        }
-      />
-      <Route
-        path="/booking"
-        element={
-          <ProtectedRoute allowedRoles={['HOD', 'ADMIN', 'AUDITORIUM HEAD', 'PRINCIPAL', 'DEAN']} redirectTo="/login">
-            <BookingPage />
-          </ProtectedRoute>
-        }
-      />
-      <Route
-        path="/profile"
-        element={
-          <ProtectedRoute allowedRoles={['HOD', 'PRINCIPAL', 'ADMIN', 'AUDITORIUM HEAD', 'DEAN']} redirectTo="/login">
-            <ProfilePage />
-          </ProtectedRoute>
-        }
-      />
-      <Route
-        path="/settings"
-        element={
-          <ProtectedRoute allowedRoles={['HOD']} redirectTo="/login">
-            <Navigate to="/profile?tab=settings" replace />
-          </ProtectedRoute>
-        }
-      />
-      <Route
-        path="/overall-booking"
-        element={
-          <ProtectedRoute allowedRoles={['HOD', 'ADMIN', 'AUDITORIUM HEAD', 'PRINCIPAL', 'DEAN']} redirectTo="/login">
-            <OverallBookingPage />
-          </ProtectedRoute>
-        }
-      />
-      <Route path="*" element={<Navigate to="/" replace />} />
+        {/* Hall Admin administration (accounts, technicians, halls, sessions) */}
+        <Route path="/administration" element={guard(<SuperHeadDashboard />, [...ROLES.hallAdmin, 'SUPER_HEAD'])} />
+        <Route path="/super-head" element={<Navigate to="/administration" replace />} />
+        <Route path="/superhead" element={<Navigate to="/administration" replace />} />
+
+        {/* Principal and Management */}
+        <Route path="/overview" element={guard(<OversightDashboard />, ROLES.oversight)} />
+        <Route path="/principal" element={<Navigate to="/overview" replace />} />
+        <Route path="/principal-dashboard" element={<Navigate to="/overview" replace />} />
+
+        {/* Dean */}
+        {['/dean-dashboard', '/dean/dashboard', '/dean'].map((path) => (
+          <Route key={path} path={path} element={guard(<DeanDashboard />, ['DEAN'])} />
+        ))}
+
+        {/* Technician */}
+        <Route path="/technician" element={guard(<TechnicianDashboard />, ['TECHNICIAN'])} />
+
+        {/* Campus-wide booking calendar */}
+        <Route path="/overall-booking" element={guard(<OverallBookingPage />, ROLES.calendar)} />
+
+        <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
       <PwaInstallPrompt />
     </>
-
   )
 }
 

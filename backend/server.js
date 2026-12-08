@@ -7,12 +7,16 @@ const authRoutes = require('./src/routes/authRoutes');
 const auditoriumRoutes = require('./src/routes/auditoriumRoutes');
 const bookingRoutes = require('./src/routes/bookingRoutes');
 const deanRoutes = require('./src/routes/deanRoutes');
-const principalRoutes = require('./src/routes/principalRoutes');
 const adminRoutes = require('./src/routes/adminRoutes');
 const staffRoutes = require('./src/routes/staffRoutes');
 const superHeadRoutes = require('./src/routes/superHeadRoutes');
 const notificationRoutes = require('./src/routes/notificationRoutes');
 const pushRoutes = require('./src/routes/pushRoutes');
+const reportRoutes = require('./src/routes/reportRoutes');
+const technicianRoutes = require('./src/routes/technicianRoutes');
+const oversightRoutes = require('./src/routes/oversightRoutes');
+const publicRoutes = require('./src/routes/publicRoutes');
+const exportRoutes = require('./src/routes/exportRoutes');
 const { startPushOutboxWorker } = require('./src/services/pushService');
 const { createCorsOptions, assertSecurityConfig } = require('./src/config/security');
 
@@ -46,12 +50,16 @@ app.use('/api/auth', authRoutes);
 app.use('/api/auditoriums', auditoriumRoutes);
 app.use('/api/bookings', bookingRoutes);
 app.use('/api/dean', deanRoutes);
-app.use('/api/principal', principalRoutes);
 app.use('/api/admin', adminRoutes);
 app.use('/api/staff', staffRoutes);
 app.use('/api/super-head', superHeadRoutes);
 app.use('/api/notifications', notificationRoutes);
 app.use('/api/push', pushRoutes);
+app.use('/api/reports', reportRoutes);
+app.use('/api/technician', technicianRoutes);
+app.use('/api/oversight', oversightRoutes);
+app.use('/api/public', publicRoutes);
+app.use('/api/exports', exportRoutes);
 
 // Health Check
 app.get('/api/health', (req, res) => {

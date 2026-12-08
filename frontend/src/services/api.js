@@ -265,11 +265,32 @@ export const api = {
     },
 
 
-    cancel: async (id, reason = 'Cancelled by requester.') => {
+    cancel: async (id, reason = 'Withdrawn by requester.') => {
       return request(`/bookings/${id}/cancel`, {
-        method: 'DELETE',
+        method: 'POST',
         body: JSON.stringify({ reason }),
       });
+    },
+
+    // Signed letters are private, so they are fetched with the session token and opened as a blob
+    openLetter: async (id) => {
+      const win = window.open('', '_blank')
+      try {
+        const res = await fetch(`${API_BASE}/bookings/${id}/letter`, {
+          headers: { Authorization: `Bearer ${getAuthToken()}` },
+        })
+        if (!res.ok) {
+          const data = await res.json().catch(() => ({}))
+          throw new Error(data.message || 'Unable to open the letter.')
+        }
+        const blobUrl = URL.createObjectURL(await res.blob())
+        if (win) win.location.href = blobUrl
+        else window.location.href = blobUrl
+        setTimeout(() => URL.revokeObjectURL(blobUrl), 60000)
+      } catch (err) {
+        if (win) win.close()
+        throw err
+      }
     },
   },
 
@@ -301,29 +322,69 @@ export const api = {
   },
 
   // ----------------------------------------------------
-  // Principal Approval Workflow Endpoints
+  // Campus-wide overview (Principal, Management, Dean, Hall Admin)
   // ----------------------------------------------------
-  principal: {
-    getPending: async (options = {}) => {
-      return request('/principal/pending', options);
+  oversight: {
+    getAllBookings: async (options = {}) => {
+      return request('/oversight/bookings', options);
     },
+  },
 
-    getHistory: async (options = {}) => {
-      return request('/principal/history', options);
+  // ----------------------------------------------------
+  // No-show reports (Hall Admin / Technician raise, Dean forwards)
+  // ----------------------------------------------------
+  reports: {
+    list: async (options = {}) => {
+      return request('/reports', options);
     },
-
-    approve: async (bookingId, comments = 'Approved by Principal.', extraData = {}) => {
-      return request(`/principal/bookings/${bookingId}/approve`, {
+    create: async (bookingId, remarks = '') => {
+      return request('/reports', {
         method: 'POST',
-        body: JSON.stringify({ comments, ...extraData }),
+        body: JSON.stringify({ booking_id: bookingId, remarks }),
       });
     },
-
-    reject: async (bookingId, rejection_reason, extraData = {}) => {
-      return request(`/principal/bookings/${bookingId}/reject`, {
+    forward: async (reportId, dean_remarks = '') => {
+      return request(`/reports/${reportId}/forward`, {
         method: 'POST',
-        body: JSON.stringify({ rejection_reason, ...extraData }),
+        body: JSON.stringify({ dean_remarks }),
       });
+    },
+    cancel: async (reportId, reason = '') => {
+      return request(`/reports/${reportId}/cancel`, {
+        method: 'POST',
+        body: JSON.stringify({ reason }),
+      });
+    },
+  },
+
+  // ----------------------------------------------------
+  // Public availability (no sign-in) and downloads
+  // ----------------------------------------------------
+  public: {
+    availability: async ({ auditoriumId, from, to } = {}) => {
+      const qs = new URLSearchParams({ auditorium_id: String(auditoriumId) })
+      if (from) qs.set('from', from)
+      if (to) qs.set('to', to)
+      return request(`/public/availability?${qs.toString()}`, { token: null })
+    },
+  },
+
+  exports: {
+    bookings: async (filters = {}) => {
+      const qs = new URLSearchParams()
+      Object.entries(filters).forEach(([k, v]) => {
+        if (v !== undefined && v !== null && v !== '' && v !== 'ALL') qs.set(k, String(v))
+      })
+      return request(`/exports/bookings${qs.toString() ? `?${qs.toString()}` : ''}`)
+    },
+  },
+
+  // ----------------------------------------------------
+  // Technician
+  // ----------------------------------------------------
+  technician: {
+    getAssignments: async (options = {}) => {
+      return request('/technician/assignments', options);
     },
   },
 
@@ -436,6 +497,20 @@ export const api = {
 
     saveHallAdmin: async (payload) => {
       return request('/staff/hall-admin', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      });
+    },
+
+    addManagement: async (payload) => {
+      return request('/staff/management/add', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      });
+    },
+
+    saveManagement: async (payload) => {
+      return request('/staff/management', {
         method: 'POST',
         body: JSON.stringify(payload),
       });

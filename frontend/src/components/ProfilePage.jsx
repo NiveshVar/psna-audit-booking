@@ -2,6 +2,9 @@ import { useState, useEffect, useRef } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import Navbar from './Navbar'
 import EventHistorySection from './EventHistorySection'
+import ReportsPanel from './ReportsPanel'
+import NoShowReporter from './NoShowReporter'
+import DownloadsPanel from './DownloadsPanel'
 import { useBooking } from '../context/BookingContext'
 import api from '../services/api'
 import { REQUEST_STATUS } from '../data/mockData'
@@ -16,6 +19,8 @@ import {
 } from '../utils/bookingFormatters'
 import {
   Clock,
+  FileWarning,
+  Download,
   CheckCircle2,
   XCircle,
   AlertCircle,
@@ -71,8 +76,6 @@ export default function ProfilePage() {
     latestConfirmationAlert,
     clearConfirmationAlert,
     approveByDean,
-    approveByPrincipal,
-    recordAdminArrangementCheck,
     approveByAuditoriumHead,
     rejectRequest,
     cancelHodBooking,
@@ -88,11 +91,10 @@ export default function ProfilePage() {
   const isHod = role === 'HOD'
   const hallsSource = auditoriumsList?.length ? auditoriumsList : HALLS
 
-  const [activeTab, setActiveTab] = useState('pending') // 'pending' | 'reviewed' | 'all' | 'venues' | 'history'
+  const [activeTab, setActiveTab] = useState('pending') // 'pending' | 'all' | 'venues' | 'history' | 'reports' | 'settings'
+  const [reportsRefreshKey, setReportsRefreshKey] = useState(0)
   const [remarksInput, setRemarksInput] = useState({})
   const [techniciansInput, setTechniciansInput] = useState({})
-  const remarksInputRefs = useRef({})
-  const [rejectErrors, setRejectErrors] = useState({})
   const [filterDept, setFilterDept] = useState('ALL')
   const [filterStatus, setFilterStatus] = useState('ALL')
   const [selectedRequestDetails, setSelectedRequestDetails] = useState(null)
@@ -205,7 +207,7 @@ export default function ProfilePage() {
   const urlBooking = searchParams.get('booking')
 
   useEffect(() => {
-    const validTabs = ['pending', 'reviewed', 'all', 'venues', 'history', 'settings']
+    const validTabs = ['pending', 'all', 'venues', 'history', 'settings', 'reports', 'downloads']
     if (urlTab && validTabs.includes(urlTab)) {
       if (urlTab === 'settings' && isHod) {
         setActiveTab('settings')
@@ -234,9 +236,7 @@ export default function ProfilePage() {
 
     const actionablePrincipal =
       match.rawStatus === 'PENDING_PRINCIPAL' || match.overallStatus === REQUEST_STATUS.PENDING_PRINCIPAL
-    const actionableAdmin =
-      ['APPROVED_BY_DEAN', 'PENDING_ADMIN', 'ADMIN_CHECKING', 'ARRANGEMENTS_CHECKED'].includes(match.rawStatus) ||
-      match.overallStatus === REQUEST_STATUS.APPROVED
+    const actionableAdmin = isActionableForHallAdmin(match)
 
     if (isPrincipal && (urlTab === 'pending' || !urlTab) && !actionablePrincipal) {
       setActiveTab('all')
@@ -414,9 +414,16 @@ export default function ProfilePage() {
     r.rawStatus === 'PENDING_DEAN' ||
     r.overallStatus === REQUEST_STATUS.PENDING_DEAN
 
+  // Hall Admin works on confirmed, upcoming bookings that have no technicians yet
+  const todayKeyStr = (() => {
+    const d = new Date()
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+  })()
   const isActionableForHallAdmin = (r) =>
     ['APPROVED_BY_DEAN', 'PENDING_ADMIN', 'ADMIN_CHECKING', 'ARRANGEMENTS_CHECKED'].includes(r.rawStatus) ||
-    r.overallStatus === REQUEST_STATUS.APPROVED
+    (r.rawStatus === 'CONFIRMED' &&
+      String(r.date || '') >= todayKeyStr &&
+      !(Array.isArray(r.allocatedTechnicians) && r.allocatedTechnicians.length > 0))
 
   const isModalActionablePrincipal = Boolean(
     selectedRequestDetails && isPrincipal && isActionableForPrincipal(selectedRequestDetails)
@@ -436,15 +443,9 @@ export default function ProfilePage() {
     const req = selectedRequestDetails
     setProcessingId(req.id)
     try {
-      if (isModalActionablePrincipal) {
-        await approveByPrincipal(req.id, modalRemarks.trim() || 'Principal approval granted.')
-        setConfirmationToast(`Request ${req.id} sanctioned and forwarded to Dean.`)
-      } else if (isModalActionableDean) {
-        await approveByDean(
-          req.id,
-          modalRemarks.trim() || 'Approved & Recommended. Forwarded to Hall Admin for confirmation.'
-        )
-        setConfirmationToast(`Request ${req.id} approved and forwarded to Hall Admin.`)
+      if (isModalActionableDean) {
+        await approveByDean(req.id, modalRemarks.trim() || 'Approved.')
+        setConfirmationToast(`Request ${req.id} approved and confirmed.`)
       }
       setTimeout(() => setConfirmationToast(null), 4000)
       closeRequestDetails()
@@ -503,39 +504,6 @@ export default function ProfilePage() {
     if (isHallAdmin) return isActionableForHallAdmin(r)
     return isOwnHodBooking(r)
   })
-
-  // Principal reviewed subsets
-  const principalApprovedList = requests.filter(
-    (r) =>
-      r.principalApproval?.status === 'APPROVED' ||
-      [
-        'APPROVED_BY_PRINCIPAL',
-        'PENDING_DEAN',
-        'APPROVED_BY_DEAN',
-        'PENDING_ADMIN',
-        'ADMIN_CHECKING',
-        'ARRANGEMENTS_CHECKED',
-        'CONFIRMED',
-      ].includes(r.rawStatus)
-  )
-  const principalRejectedList = requests.filter(
-    (r) => r.principalApproval?.status === 'REJECTED' || r.rawStatus === 'REJECTED_BY_PRINCIPAL'
-  )
-  const principalReviewedList = requests.filter(
-    (r) =>
-      r.principalApproval?.status === 'APPROVED' ||
-      r.principalApproval?.status === 'REJECTED' ||
-      [
-        'APPROVED_BY_PRINCIPAL',
-        'REJECTED_BY_PRINCIPAL',
-        'PENDING_DEAN',
-        'APPROVED_BY_DEAN',
-        'PENDING_ADMIN',
-        'ADMIN_CHECKING',
-        'ARRANGEMENTS_CHECKED',
-        'CONFIRMED',
-      ].includes(r.rawStatus)
-  )
 
   const filteredAllRequests = requests.filter((r) => {
     const matchDept = filterDept === 'ALL' || r.department === filterDept
@@ -603,198 +571,68 @@ export default function ProfilePage() {
   }
 
   const getInfoBannerText = (r) => {
-    const isPrincipalApproved = r.principalApproval?.status === 'APPROVED'
-    const isPrincipalRejected = r.principalApproval?.status === 'REJECTED'
-    const isDeanRejected = r.deanApproval?.status === 'REJECTED'
-    const isHallConfirmed =
-      r.overallStatus === REQUEST_STATUS.CONFIRMED ||
-      r.rawStatus === 'CONFIRMED' ||
-      r.overallStatus === 'APPROVED_BOOKED'
-    const isHallRejected = r.auditoriumHeadApproval?.status === 'REJECTED'
-
-    if (r.overallStatus === 'CANCELLED' || r.rawStatus === 'CANCELLED') {
-      return 'Booking request has been cancelled.'
+    const isConfirmed = r.rawStatus === 'CONFIRMED' || r.overallStatus === REQUEST_STATUS.CONFIRMED
+    const hasTechs = Array.isArray(r.allocatedTechnicians) && r.allocatedTechnicians.length > 0
+    if (r.rawStatus === 'CANCELLED' || r.overallStatus === 'CANCELLED') return 'This request was withdrawn or cancelled.'
+    if (r.deanApproval?.status === 'REJECTED' || String(r.rawStatus).includes('REJECT')) {
+      return `The Dean rejected this request: "${r.deanApproval?.remarks || r.rejectionReason || 'No reason given.'}"`
     }
-    if (isPrincipalRejected) {
-      return `Principal rejected this request: "${
-        r.principalApproval?.remarks || r.rejectionReason || 'No reason specified.'
-      }"`
-    }
-    if (isDeanRejected) {
-      return `Dean rejected this request: "${
-        r.deanApproval?.remarks || r.rejectionReason || 'No reason specified.'
-      }"`
-    }
-    if (isHallRejected) {
-      return `Hall Admin rejected this request: "${
-        r.auditoriumHeadApproval?.remarks || r.rejectionReason || 'No reason specified.'
-      }"`
-    }
-    if (isHallConfirmed) {
-      return 'Booking is confirmed and venue is locked. Technical support has been assigned.'
-    }
-    if (r.overallStatus === REQUEST_STATUS.APPROVED || r.rawStatus === 'APPROVED_BY_DEAN') {
-      return 'Dean has approved the request. Awaiting Hall Admin confirmation.'
-    }
-    if (r.overallStatus === REQUEST_STATUS.PENDING_DEAN || isPrincipalApproved) {
-      return 'Principal has sanctioned your request. It is now awaiting Dean review.'
-    }
-    return 'Request submitted. Awaiting Principal executive sanction.'
+    if (isConfirmed && hasTechs) return 'Confirmed. Technicians have been assigned for your event.'
+    if (isConfirmed) return 'Confirmed by the Dean. The Hall Admin will assign technicians.'
+    return 'Sent to the Dean for approval.'
   }
 
   const renderPipeline = (r) => {
-    const isDeanApproved = r.deanApproval?.status === 'APPROVED'
-    const isDeanRejected = r.deanApproval?.status === 'REJECTED'
-    const isPrincipalApproved = r.principalApproval?.status === 'APPROVED'
-    const isPrincipalRejected = r.principalApproval?.status === 'REJECTED'
-    const isHallConfirmed =
-      r.overallStatus === REQUEST_STATUS.CONFIRMED ||
-      r.rawStatus === 'CONFIRMED' ||
-      r.overallStatus === 'APPROVED_BOOKED'
-    const isHallRejected = r.auditoriumHeadApproval?.status === 'REJECTED'
+    const isCancelled = r.rawStatus === 'CANCELLED' || r.overallStatus === 'CANCELLED'
+    const isRejected = r.deanApproval?.status === 'REJECTED' || String(r.rawStatus).includes('REJECT')
+    const isConfirmed = r.rawStatus === 'CONFIRMED' || r.overallStatus === REQUEST_STATUS.CONFIRMED
+    const hasTechs = Array.isArray(r.allocatedTechnicians) && r.allocatedTechnicians.length > 0
 
-    const isRejected = isPrincipalRejected || isDeanRejected || isHallRejected
-    const isCancelled = r.overallStatus === 'CANCELLED' || r.rawStatus === 'CANCELLED'
+    const done = 'bg-[#EEF3F8] border-[#234060]/20 text-[#234060]'
+    const current = 'bg-amber-50 border-amber-300 text-amber-900'
+    const idle = 'bg-[#F7F9FB] border-[#E2E8F0] text-[#64748B]'
+    const failed = 'bg-red-50 border-red-200 text-red-800'
+    const success = 'bg-emerald-50 border-emerald-200 text-emerald-800'
+
+    const steps = [
+      { title: '1. Submitted', state: done, label: r.department, date: r.createdAt },
+      {
+        title: '2. Dean',
+        state: isRejected ? failed : isConfirmed ? done : isCancelled ? idle : current,
+        label: isRejected ? 'Rejected' : isConfirmed ? 'Approved' : isCancelled ? 'Withdrawn' : 'Awaiting',
+        date: isConfirmed || isRejected ? r.deanApproval?.updatedAt : null,
+      },
+      {
+        title: '3. Technicians',
+        state: hasTechs ? success : isConfirmed ? current : idle,
+        label: hasTechs ? 'Assigned' : isConfirmed ? 'Hall Admin assigning' : '—',
+        date: hasTechs ? r.auditoriumHeadApproval?.updatedAt : null,
+      },
+    ]
 
     return (
       <div className="mt-4 pt-4 border-t border-[#EDF2F7] space-y-2.5">
-        <p className="text-[11px] font-bold uppercase tracking-wider text-[#475569]">
-          Approval Timeline
-        </p>
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-center text-xs">
-          {/* Step 1: HOD */}
-          <div className="p-2.5 rounded-xl bg-[#EEF3F8] border border-[#234060]/20 text-[#234060] flex flex-col justify-between">
-            <div>
-              <p className="font-bold text-[#0F172A]">1. HOD</p>
-              <p className="text-[11px] text-[#234060] font-semibold">Submitted</p>
+        <p className="text-[11px] font-bold uppercase tracking-wider text-[#475569]">Progress</p>
+        <div className="grid grid-cols-3 gap-2 text-center text-xs">
+          {steps.map((step) => (
+            <div key={step.title} className={`p-2.5 rounded-xl border flex flex-col justify-between ${step.state}`}>
+              <div>
+                <p className="font-bold text-[#0F172A]">{step.title}</p>
+                <p className="text-[11px] font-semibold truncate">{step.label}</p>
+              </div>
+              {formatTimelineDate(step.date) && (
+                <p className="text-[10px] opacity-80 mt-1 font-mono tabular-nums">{formatTimelineDate(step.date)}</p>
+              )}
             </div>
-            {formatTimelineDate(r.createdAt) && (
-              <p className="text-[10px] text-[#234060]/80 mt-1 font-mono tabular-nums">
-                {formatTimelineDate(r.createdAt)}
-              </p>
-            )}
-          </div>
-
-          {/* Step 2: Principal */}
-          <div
-            className={`p-2.5 rounded-xl border flex flex-col justify-between ${
-              isPrincipalApproved
-                ? 'bg-[#EEF3F8] border-[#234060]/20 text-[#234060]'
-                : isPrincipalRejected
-                ? 'bg-red-50 border-red-200 text-red-800'
-                : isCancelled
-                ? 'bg-[#F7F9FB] border-[#E2E8F0] text-[#64748B]'
-                : r.overallStatus === REQUEST_STATUS.PENDING_PRINCIPAL
-                ? 'bg-amber-50 border-amber-300 text-amber-900 font-semibold'
-                : 'bg-[#F7F9FB] border-[#E2E8F0] text-[#64748B]'
-            }`}
-          >
-            <div>
-              <p className="font-bold text-[#0F172A]">2. Principal</p>
-              <p className="text-[11px] font-semibold">
-                {isPrincipalApproved
-                  ? 'Sanctioned'
-                  : isPrincipalRejected
-                  ? 'Rejected'
-                  : isCancelled
-                  ? 'Cancelled'
-                  : 'Pending'}
-              </p>
-            </div>
-            {isPrincipalApproved && formatTimelineDate(r.principalApproval?.updatedAt) && (
-              <p className="text-[10px] text-[#234060]/80 mt-1 font-mono tabular-nums">
-                {formatTimelineDate(r.principalApproval?.updatedAt)}
-              </p>
-            )}
-          </div>
-
-          {/* Step 3: Dean */}
-          <div
-            className={`p-2.5 rounded-xl border flex flex-col justify-between ${
-              isDeanApproved
-                ? 'bg-[#EEF3F8] border-[#234060]/20 text-[#234060]'
-                : isDeanRejected
-                ? 'bg-red-50 border-red-200 text-red-800'
-                : isCancelled
-                ? 'bg-[#F7F9FB] border-[#E2E8F0] text-[#64748B]'
-                : isPrincipalRejected
-                ? 'bg-red-50/50 border-red-200 text-red-700'
-                : r.overallStatus === REQUEST_STATUS.PENDING_DEAN ||
-                  (isPrincipalApproved && !isDeanApproved)
-                ? 'bg-amber-50 border-amber-300 text-amber-900 font-semibold'
-                : 'bg-[#F7F9FB] border-[#E2E8F0] text-[#64748B]'
-            }`}
-          >
-            <div>
-              <p className="font-bold text-[#0F172A]">3. Dean</p>
-              <p className="text-[11px] font-semibold">
-                {isDeanApproved
-                  ? 'Approved'
-                  : isDeanRejected
-                  ? 'Rejected'
-                  : isCancelled
-                  ? 'Cancelled'
-                  : isPrincipalRejected
-                  ? 'Stopped'
-                  : isPrincipalApproved
-                  ? 'Pending'
-                  : 'Waiting'}
-              </p>
-            </div>
-            {isDeanApproved && formatTimelineDate(r.deanApproval?.updatedAt) && (
-              <p className="text-[10px] text-[#234060]/80 mt-1 font-mono tabular-nums">
-                {formatTimelineDate(r.deanApproval?.updatedAt)}
-              </p>
-            )}
-          </div>
-
-          {/* Step 4: Hall Admin */}
-          <div
-            className={`p-2.5 rounded-xl border flex flex-col justify-between ${
-              isHallConfirmed
-                ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
-                : isHallRejected
-                ? 'bg-red-50 border-red-200 text-red-800'
-                : isCancelled
-                ? 'bg-[#F7F9FB] border-[#E2E8F0] text-[#64748B]'
-                : isPrincipalRejected || isDeanRejected
-                ? 'bg-red-50/50 border-red-200 text-red-700'
-                : r.overallStatus === REQUEST_STATUS.APPROVED ||
-                  r.rawStatus === 'APPROVED_BY_DEAN'
-                ? 'bg-amber-50 border-amber-300 text-amber-900 font-semibold'
-                : 'bg-[#F7F9FB] border-[#E2E8F0] text-[#64748B]'
-            }`}
-          >
-            <div>
-              <p className="font-bold text-[#0F172A]">4. Hall Admin</p>
-              <p className="text-[11px] font-semibold">
-                {isHallConfirmed
-                  ? 'Confirmed'
-                  : isHallRejected
-                  ? 'Rejected'
-                  : isCancelled
-                  ? 'Cancelled'
-                  : r.overallStatus === REQUEST_STATUS.APPROVED ||
-                    r.rawStatus === 'APPROVED_BY_DEAN'
-                  ? 'Pending'
-                  : 'Waiting'}
-              </p>
-            </div>
-            {isHallConfirmed && formatTimelineDate(r.auditoriumHeadApproval?.updatedAt) && (
-              <p className="text-[10px] text-emerald-800 mt-1 font-mono tabular-nums">
-                {formatTimelineDate(r.auditoriumHeadApproval?.updatedAt)}
-              </p>
-            )}
-          </div>
+          ))}
         </div>
-
         <div
           className={`p-3 rounded-xl border flex items-center gap-2 text-xs font-medium ${
             isRejected
               ? 'bg-red-50 border-red-200 text-red-900'
               : isCancelled
               ? 'bg-[#F1F5F9] border-[#E2E8F0] text-[#475569]'
-              : isHallConfirmed
+              : isConfirmed
               ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
               : 'bg-[#EEF3F8] border-[#234060]/18 text-[#234060]'
           }`}
@@ -803,7 +641,7 @@ export default function ProfilePage() {
             <XCircle className="w-4 h-4 text-red-600 shrink-0" />
           ) : isCancelled ? (
             <Ban className="w-4 h-4 text-[#64748B] shrink-0" />
-          ) : isHallConfirmed ? (
+          ) : isConfirmed ? (
             <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
           ) : (
             <Info className="w-4 h-4 text-[#234060] shrink-0" />
@@ -817,25 +655,10 @@ export default function ProfilePage() {
   const tabItems = [
     {
       value: 'pending',
-      label: isHod
-        ? 'My Dept Requests'
-        : isPrincipal
-        ? 'Pending Sanctions'
-        : isHallAdmin
-        ? 'Pending Confirmations'
-        : 'Pending Review',
+      label: isHod ? 'My Requests' : isHallAdmin ? 'Assign Technicians' : 'Pending',
       count: pendingRequestsForUser.length,
       highlight: pendingRequestsForUser.length > 0 && !isHod,
     },
-    ...(isPrincipal
-      ? [
-          {
-            value: 'reviewed',
-            label: 'Reviewed',
-            count: principalReviewedList.length,
-          },
-        ]
-      : []),
     {
       value: 'all',
       label: 'All Requests',
@@ -853,8 +676,18 @@ export default function ProfilePage() {
             label: 'Event History',
             icon: Clock,
           },
+          {
+            value: 'reports',
+            label: 'Reports',
+            icon: FileWarning,
+          },
         ]
       : []),
+    {
+      value: 'downloads',
+      label: 'Downloads',
+      icon: Download,
+    },
     ...(isHod
       ? [
           {
@@ -866,22 +699,16 @@ export default function ProfilePage() {
       : []),
   ]
 
-  const headerConfig = isPrincipal
+  const headerConfig = isHallAdmin
     ? {
-        eyebrow: 'Executive Clearances',
-        title: 'Principal Sanction Workspace',
-        description: `Signed in as ${currentUser.name} (${currentUser.email}). Review department booking requests awaiting executive sanction.`,
-      }
-    : isHallAdmin
-    ? {
-        eyebrow: 'Hall Operations',
-        title: 'Auditorium Operations & Confirmations',
-        description: `Signed in as ${currentUser.name} (${currentUser.email}). Verify venue readiness, assign duty technicians, and confirm bookings.`,
+        eyebrow: 'Hall Admin',
+        title: 'Hall Operations',
+        description: 'Assign technicians to confirmed bookings and report no-shows.',
       }
     : {
-        eyebrow: 'Department Reservations',
-        title: `${formatDepartmentLabel(currentUser.department)} — Booking Workspace`,
-        description: `Signed in with ${currentUser.email}${currentUser.phone ? ` · ${currentUser.phone}` : ''}. Submit auditorium reservations and track multi-tier approval status.`,
+        eyebrow: 'Department',
+        title: formatDepartmentLabel(currentUser.department),
+        description: 'Your booking requests and their progress.',
       }
 
   const renderAccountSettingsForms = (gridLayout = false) => (
@@ -1032,7 +859,7 @@ export default function ProfilePage() {
           description={headerConfig.description}
           actions={
             <div className="flex flex-wrap items-center gap-2.5">
-              {(isHod || isHallAdmin) && (
+              {isHod && (
                 <Link to="/booking" className={buttonVariantClass('primary', 'md')}>
                   + New Booking Request
                 </Link>
@@ -1101,16 +928,16 @@ export default function ProfilePage() {
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
             <MetricCard
               accent
-              label="Pending Confirmation"
+              label="Needs technicians"
               value={hallAdminPendingCount}
-              helper="Dean-approved queue"
+              helper="Confirmed, none assigned"
               icon={Clock}
               onClick={() => handleTabChange('pending')}
             />
             <MetricCard
-              label="Confirmed & Locked"
+              label="Confirmed"
               value={confirmedCount}
-              helper="Technicians assigned"
+              helper="Approved by the Dean"
               icon={CheckCircle2}
               onClick={() => handleTabChange('all')}
             />
@@ -1242,18 +1069,14 @@ export default function ProfilePage() {
                 <h2 className="text-base sm:text-lg font-bold text-[#0F172A] tracking-tight">
                   {isHod
                     ? `${currentUser.department} — Booking Requests`
-                    : isPrincipal
-                    ? 'Requests Awaiting Principal Sanction'
                     : isHallAdmin
-                    ? 'Dean-Approved Requests Ready for Confirmation'
+                    ? 'Confirmed bookings that need technicians'
                     : 'Pending Review'}
                 </h2>
                 <p className="text-xs text-[#475569]">
                   {isHod
-                    ? 'Track approval progress, view assigned technicians, or cancel pending requests.'
-                    : isPrincipal
-                    ? 'Review event essentials and sanction or reject requests.'
-                    : 'Assign duty technicians, record clearance notes, and issue final confirmation.'}
+                    ? 'Track progress, see assigned technicians, or withdraw a request that is still awaiting the Dean.'
+                    : 'Pick enrolled technicians for each event. They will see it when they sign in.'}
                 </p>
               </div>
               <Badge variant="brand" className="w-fit tabular-nums">
@@ -1446,197 +1269,10 @@ export default function ProfilePage() {
                         {isHod && renderAssignedTechSupport(req)}
 
                         {/* Action Controls for PRINCIPAL (clean decision bar, no pipeline bloat) */}
-                        {isPrincipal && isActionableForPrincipal(req) && (
-                          <div className="pt-3 border-t border-[#EDF2F7] space-y-2.5">
-                            <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
-                              <input
-                                ref={(el) => (remarksInputRefs.current[req.id] = el)}
-                                type="text"
-                                placeholder="Add executive remarks (optional for approval, required to reject)"
-                                value={remarksInput[req.id] || ''}
-                                onChange={(e) => {
-                                  handleRemarkChange(req.id, e.target.value)
-                                  if (rejectErrors[req.id] && e.target.value.trim()) {
-                                    setRejectErrors((prev) => ({ ...prev, [req.id]: null }))
-                                  }
-                                }}
-                                className={`w-full sm:flex-1 h-10.5 sm:h-10 rounded-xl border ${
-                                  rejectErrors[req.id]
-                                    ? 'border-red-500 focus:border-red-500 ring-2 ring-red-500/15'
-                                    : 'border-[#DCE3EC] focus:border-[#234060] focus:ring-2 focus:ring-[#234060]/12'
-                                } bg-white px-3.5 text-xs text-[#0F172A] placeholder:text-[#94A3B8] outline-none transition-all`}
-                              />
-
-                              <div className="flex items-center gap-2.5 sm:shrink-0">
-                                <Button
-                                  variant="destructive-outline"
-                                  className="shrink-0 justify-center whitespace-nowrap"
-                                  disabled={processingId === req.id}
-                                  onClick={async () => {
-                                    const reason = (remarksInput[req.id] || '').trim()
-                                    if (!reason) {
-                                      setRejectErrors((prev) => ({
-                                        ...prev,
-                                        [req.id]: 'Rejection reason is required.',
-                                      }))
-                                      if (remarksInputRefs.current[req.id]) {
-                                        remarksInputRefs.current[req.id].focus()
-                                      }
-                                      return
-                                    }
-                                    setRejectErrors((prev) => ({ ...prev, [req.id]: null }))
-                                    setProcessingId(req.id)
-                                    try {
-                                      await rejectRequest(req.id, 'Principal', reason)
-                                      setConfirmationToast(`Request ${req.id} rejected.`)
-                                      setTimeout(() => setConfirmationToast(null), 4000)
-                                    } catch (err) {
-                                      alert(err.message || 'Failed to reject request.')
-                                    } finally {
-                                      setProcessingId(null)
-                                    }
-                                  }}
-                                >
-                                  <X className="w-3.5 h-3.5" />
-                                  <span>{processingId === req.id ? '...' : 'Reject'}</span>
-                                </Button>
-
-                                <Button
-                                  variant="primary"
-                                  className="flex-1 sm:flex-initial justify-center whitespace-nowrap"
-                                  disabled={processingId === req.id}
-                                  onClick={async () => {
-                                    setProcessingId(req.id)
-                                    try {
-                                      await approveByPrincipal(
-                                        req.id,
-                                        remarksInput[req.id] || 'Principal approval granted.'
-                                      )
-                                      setConfirmationToast(
-                                        `Request ${req.id} sanctioned and forwarded to Dean.`
-                                      )
-                                      setTimeout(() => setConfirmationToast(null), 4000)
-                                    } catch (err) {
-                                      alert(err.message || 'Failed to approve request.')
-                                    } finally {
-                                      setProcessingId(null)
-                                    }
-                                  }}
-                                >
-                                  <Check className="w-3.5 h-3.5" />
-                                  <span>
-                                    {processingId === req.id ? 'Approving...' : 'Approve & Forward'}
-                                  </span>
-                                </Button>
-                              </div>
-                            </div>
-                            {rejectErrors[req.id] && (
-                              <p className="text-xs text-red-600 font-semibold ml-1 flex items-center gap-1">
-                                <AlertCircle className="w-3.5 h-3.5 text-red-600 shrink-0" />
-                                <span>{rejectErrors[req.id]}</span>
-                              </p>
-                            )}
-                          </div>
-                        )}
-
-                        {/* Fallback Action Controls for DEAN if accessing /profile directly */}
-                        {isDean && isActionableForDean(req) && (
-                          <div className="pt-3 border-t border-[#EDF2F7] space-y-2.5">
-                            <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
-                              <input
-                                ref={(el) => (remarksInputRefs.current[req.id] = el)}
-                                type="text"
-                                placeholder="Add recommendation remarks (optional for approval, required to reject)"
-                                value={remarksInput[req.id] || ''}
-                                onChange={(e) => {
-                                  handleRemarkChange(req.id, e.target.value)
-                                  if (rejectErrors[req.id] && e.target.value.trim()) {
-                                    setRejectErrors((prev) => ({ ...prev, [req.id]: null }))
-                                  }
-                                }}
-                                className={`w-full sm:flex-1 h-10.5 sm:h-10 rounded-xl border ${
-                                  rejectErrors[req.id]
-                                    ? 'border-red-500 focus:border-red-500 ring-2 ring-red-500/15'
-                                    : 'border-[#DCE3EC] focus:border-[#234060] focus:ring-2 focus:ring-[#234060]/12'
-                                } bg-white px-3.5 text-xs text-[#0F172A] outline-none transition-all`}
-                              />
-                              <div className="flex items-center gap-2.5 sm:shrink-0">
-                                <Button
-                                  variant="destructive-outline"
-                                  className="shrink-0 justify-center whitespace-nowrap"
-                                  disabled={processingId === req.id}
-                                  onClick={async () => {
-                                    const reason = (remarksInput[req.id] || '').trim()
-                                    if (!reason) {
-                                      setRejectErrors((prev) => ({
-                                        ...prev,
-                                        [req.id]: 'Rejection reason is required.',
-                                      }))
-                                      if (remarksInputRefs.current[req.id]) {
-                                        remarksInputRefs.current[req.id].focus()
-                                      }
-                                      return
-                                    }
-                                    setRejectErrors((prev) => ({ ...prev, [req.id]: null }))
-                                    setProcessingId(req.id)
-                                    try {
-                                      await rejectRequest(req.id, 'Dean', reason)
-                                    } catch (err) {
-                                      alert(err.message || 'Failed to reject request.')
-                                    } finally {
-                                      setProcessingId(null)
-                                    }
-                                  }}
-                                >
-                                  <X className="w-3.5 h-3.5" />
-                                  <span>{processingId === req.id ? '...' : 'Reject'}</span>
-                                </Button>
-                                <Button
-                                  variant="primary"
-                                  className="flex-1 sm:flex-initial justify-center whitespace-nowrap"
-                                  disabled={processingId === req.id}
-                                  onClick={async () => {
-                                    setProcessingId(req.id)
-                                    try {
-                                      await approveByDean(
-                                        req.id,
-                                        remarksInput[req.id] ||
-                                          'Approved & Recommended. Forwarded to Hall Admin for confirmation.'
-                                      )
-                                    } catch (err) {
-                                      alert(err.message || 'Failed to approve request.')
-                                    } finally {
-                                      setProcessingId(null)
-                                    }
-                                  }}
-                                >
-                                  <Check className="w-3.5 h-3.5" />
-                                  <span>
-                                    {processingId === req.id ? 'Approving...' : 'Approve & Forward'}
-                                  </span>
-                                </Button>
-                              </div>
-                            </div>
-                            {rejectErrors[req.id] && (
-                              <p className="text-xs text-red-600 font-semibold ml-1 flex items-center gap-1">
-                                <AlertCircle className="w-3.5 h-3.5 text-red-600 shrink-0" />
-                                <span>{rejectErrors[req.id]}</span>
-                              </p>
-                            )}
-                          </div>
-                        )}
-
-                        {/* Operational Technician Allocation & Confirmation Panel for HALL ADMIN */}
                         {isHallAdmin && isActionableForHallAdmin(req) && (
                           <div className="pt-3 border-t border-[#EDF2F7] space-y-3">
-                            {(req.principalApproval?.remarks || req.deanApproval?.remarks) && (
-                              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
-                                {req.principalApproval?.remarks && (
-                                  <div className="p-2.5 rounded-lg bg-[#F7F9FB] border border-[#E2E8F0] text-[#475569]">
-                                    <strong className="text-[#0F172A]">Principal: </strong>
-                                    {req.principalApproval.remarks}
-                                  </div>
-                                )}
+                            {req.deanApproval?.remarks && (
+                              <div className="grid grid-cols-1 gap-2 text-xs">
                                 {req.deanApproval?.remarks && (
                                   <div className="p-2.5 rounded-lg bg-[#F7F9FB] border border-[#E2E8F0] text-[#475569]">
                                     <strong className="text-[#0F172A]">Dean: </strong>
@@ -1651,10 +1287,10 @@ export default function ProfilePage() {
                                 <div>
                                   <h4 className="text-xs font-bold uppercase tracking-wider text-[#0F172A] flex items-center gap-1.5">
                                     <Wrench className="w-3.5 h-3.5 text-[#234060] shrink-0" />
-                                    <span>Assign On-Duty Technicians</span>
+                                    <span>Assign Technicians</span>
                                   </h4>
                                   <p className="text-[11px] text-[#475569]">
-                                    Select registered technical crew or enter staff details for AV and stage readiness.
+                                    Choose from your enrolled technicians. They will see this event when they sign in.
                                   </p>
                                 </div>
                                 <Button
@@ -1684,6 +1320,7 @@ export default function ProfilePage() {
                                               (t) => String(t.id) === String(selectedId)
                                             )
                                             if (found) {
+                                              updateTechRow(req.id, idx, 'id', found.id)
                                               updateTechRow(
                                                 req.id,
                                                 idx,
@@ -1706,7 +1343,7 @@ export default function ProfilePage() {
                                           }}
                                           className="w-full h-8.5 rounded-lg border border-[#DCE3EC] bg-[#F7F9FB] px-2.5 text-xs text-[#0F172A] outline-none cursor-pointer"
                                         >
-                                          <option value="">-- Choose Registered Technician --</option>
+                                          <option value="">Choose a technician</option>
                                           {dbTechniciansList.map((t) => (
                                             <option key={t.id} value={t.id}>
                                               {t.technician_name || t.name} (
@@ -1807,41 +1444,12 @@ export default function ProfilePage() {
                                 <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
                                   <input
                                     type="text"
-                                    placeholder="Operational remarks (e.g. acoustics, power & seating ready)..."
+                                    placeholder="Note for the technicians (optional)"
                                     value={remarksInput[req.id] || ''}
                                     onChange={(e) => handleRemarkChange(req.id, e.target.value)}
                                     className="w-full sm:flex-1 h-10.5 sm:h-10 rounded-xl border border-[#DCE3EC] bg-white px-3.5 text-xs text-[#0F172A] outline-none focus:border-[#234060]"
                                   />
                                   <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-2 shrink-0 sm:justify-end">
-                                    {req.rawStatus !== 'ARRANGEMENTS_CHECKED' && (
-                                      <Button
-                                        variant="outline"
-                                        disabled={processingId === req.id}
-                                        onClick={async () => {
-                                          setProcessingId(req.id)
-                                          try {
-                                            await recordAdminArrangementCheck(
-                                              req.id,
-                                              remarksInput[req.id] ||
-                                                'Operational arrangements verified internally by Hall Admin.'
-                                            )
-                                            setConfirmationToast(
-                                              `Operational check recorded for ${req.auditoriumName}.`
-                                            )
-                                            setTimeout(() => setConfirmationToast(null), 4000)
-                                          } catch (err) {
-                                            alert(err.message || 'Failed to record operational check.')
-                                          } finally {
-                                            setProcessingId(null)
-                                          }
-                                        }}
-                                      >
-                                        <Check className="w-3.5 h-3.5" />
-                                        <span>
-                                          {processingId === req.id ? 'Saving...' : 'Mark Arrangements Checked'}
-                                        </span>
-                                      </Button>
-                                    )}
                                     <Button
                                       variant="primary"
                                       disabled={processingId === req.id}
@@ -1849,10 +1457,12 @@ export default function ProfilePage() {
                                         setProcessingId(req.id)
                                         try {
                                           const currentTechs = getTechsForRequest(req).filter(
-                                            (t) =>
-                                              (t.name && t.name.trim()) ||
-                                              (t.phone && t.phone.trim())
+                                            (t) => t.id || (t.email && t.email.trim())
                                           )
+                                          if (currentTechs.length === 0) {
+                                            alert('Choose at least one technician from the list.')
+                                            return
+                                          }
                                           const workerName = currentTechs
                                             .map((t) => t.name)
                                             .filter(Boolean)
@@ -1864,8 +1474,7 @@ export default function ProfilePage() {
 
                                           await approveByAuditoriumHead(
                                             req.id,
-                                            remarksInput[req.id] ||
-                                              'Venue inspected, acoustics & internal arrangements confirmed. Booking confirmed.',
+                                            remarksInput[req.id] || '',
                                             {
                                               technicians: currentTechs,
                                               allocated_technicians: currentTechs,
@@ -1874,11 +1483,11 @@ export default function ProfilePage() {
                                             }
                                           )
                                           setConfirmationToast(
-                                            `Booking for ${req.auditoriumName} is now CONFIRMED.`
+                                            `Technicians assigned for ${req.eventName}.`
                                           )
                                           setTimeout(() => setConfirmationToast(null), 5000)
                                         } catch (err) {
-                                          alert(err.message || 'Failed to confirm booking.')
+                                          alert(err.message || 'Failed to assign technicians.')
                                         } finally {
                                           setProcessingId(null)
                                         }
@@ -1886,7 +1495,7 @@ export default function ProfilePage() {
                                     >
                                       <CheckCircle2 className="w-4 h-4" />
                                       <span>
-                                        {processingId === req.id ? 'Confirming...' : 'Confirm Booking'}
+                                        {processingId === req.id ? 'Saving...' : 'Assign Technicians'}
                                       </span>
                                     </Button>
                                   </div>
@@ -1904,85 +1513,6 @@ export default function ProfilePage() {
           </div>
         )}
 
-        {/* PRINCIPAL REVIEWED TAB */}
-        {activeTab === 'reviewed' && isPrincipal && (
-          <div className="space-y-4">
-            <div>
-              <h2 className="text-base sm:text-lg font-bold text-[#0F172A] tracking-tight">
-                Reviewed Decisions
-              </h2>
-              <p className="text-xs text-[#475569]">
-                Booking requests previously sanctioned or rejected by the Principal.
-              </p>
-            </div>
-
-            {principalReviewedList.length === 0 ? (
-              <EmptyState
-                icon={Clock}
-                title="No Reviewed Requests Yet"
-                description="Requests you approve or reject will appear here."
-              />
-            ) : (
-              <TableContainer>
-                <Table>
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead>Ref ID</TableHead>
-                      <TableHead>Event</TableHead>
-                      <TableHead>Department</TableHead>
-                      <TableHead>Auditorium</TableHead>
-                      <TableHead>Date &amp; Slot</TableHead>
-                      <TableHead>Status</TableHead>
-                      <TableHead className="text-right">Details</TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {principalReviewedList.map((r) => {
-                      const slot = getSlotTimes(r.period, r.startTime, r.endTime)
-                      return (
-                        <TableRow key={r.id}>
-                          <TableCell className="font-mono font-semibold text-[#234060] tabular-nums whitespace-nowrap">
-                            {r.id}
-                          </TableCell>
-                          <TableCell className="font-semibold text-[#0F172A] max-w-[220px] truncate">
-                            {r.eventName}
-                          </TableCell>
-                          <TableCell className="text-[#475569] whitespace-nowrap">
-                            {r.department}
-                          </TableCell>
-                          <TableCell className="font-medium text-[#0F172A] whitespace-nowrap">
-                            {r.auditoriumName}
-                          </TableCell>
-                          <TableCell className="text-[#0F172A] tabular-nums whitespace-nowrap">
-                            <div>{formatDisplayDate(r.date)}</div>
-                            <div className="text-[11px] text-[#475569]">
-                              {slot.name} ({slot.start} – {slot.end})
-                            </div>
-                          </TableCell>
-                          <TableCell className="whitespace-nowrap">
-                            {renderStatusPill(r)}
-                          </TableCell>
-                          <TableCell className="text-right whitespace-nowrap">
-                            <Button
-                              variant="outline"
-                              size="xs"
-                              onClick={() => setSelectedRequestDetails(r)}
-                            >
-                              <Eye className="w-3 h-3" />
-                              <span>Details</span>
-                            </Button>
-                          </TableCell>
-                        </TableRow>
-                      )
-                    })}
-                  </TableBody>
-                </Table>
-              </TableContainer>
-            )}
-          </div>
-        )}
-
-        {/* TAB 2: All Campus Requests Registry Table */}
         {activeTab === 'all' && (
           <div className="space-y-4">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -2206,6 +1736,15 @@ export default function ProfilePage() {
 
         {/* TAB 4: Hall Admin Event History */}
         {activeTab === 'history' && <EventHistorySection requests={requests} />}
+
+        {activeTab === 'reports' && isHallAdmin && (
+          <div className="space-y-5">
+            <NoShowReporter requests={requests} onReported={() => setReportsRefreshKey((k) => k + 1)} />
+            <ReportsPanel audience="admin" refreshKey={reportsRefreshKey} />
+          </div>
+        )}
+
+        {activeTab === 'downloads' && <DownloadsPanel />}
 
         {/* TAB 5: HOD Account & Password Settings */}
         {activeTab === 'settings' && isHod && (
@@ -2504,7 +2043,7 @@ export default function ProfilePage() {
                   if (!cancellingRequest) return
                   setProcessingId(cancellingRequest.id)
                   try {
-                    await cancelHodBooking(cancellingRequest.id, 'Cancelled by HOD.')
+                    await cancelHodBooking(cancellingRequest.id, 'Withdrawn by department.')
                     setCancellingRequest(null)
                     setConfirmationToast('Booking request has been cancelled.')
                     setTimeout(() => setConfirmationToast(null), 4000)

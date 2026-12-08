@@ -26,7 +26,7 @@ const register = async (req, res) => {
     }
 
     const normalizedRole = normalizeRole(role);
-    const validRoles = ['HOD', 'DEAN', 'PRINCIPAL', 'ADMIN', 'TECHNICIAN'];
+    const validRoles = ['HOD', 'DEAN', 'PRINCIPAL', 'ADMIN', 'TECHNICIAN', 'MANAGEMENT'];
     if (!normalizedRole || !validRoles.includes(normalizedRole)) {
       return res.status(400).json({
         success: false,

@@ -205,6 +205,102 @@ async function createNotificationInTx(client, { recipientUserId, booking, audito
   return { notification: createdNotification, outboxId };
 }
 
+// The account that submitted the booking (department, Principal or Management)
+async function resolveBookingOwner(executor, booking) {
+  if (booking?.hod_id) {
+    const owner = await executor.query(
+      `SELECT id, full_name, role, department FROM users WHERE id = $1 LIMIT 1`,
+      [booking.hod_id]
+    );
+    if (owner.rows[0]) return owner.rows[0];
+  }
+  return resolveHodRecipient(executor, booking);
+}
+
+async function resolveUsersByRole(executor, role) {
+  const res = await executor.query(
+    `SELECT id, full_name, role FROM users WHERE role::text = $1 ORDER BY id ASC`,
+    [role]
+  );
+  return res.rows;
+}
+
+// Technician accounts referenced in a booking's allocation (matched by id, then by email)
+async function resolveTechnicianUsers(executor, booking) {
+  let raw = booking?.allocated_technicians;
+  if (typeof raw === 'string') {
+    try { raw = JSON.parse(raw); } catch { raw = []; }
+  }
+  if (!Array.isArray(raw) || raw.length === 0) return [];
+  const ids = raw.map((t) => Number(t?.id)).filter((n) => Number.isInteger(n) && n > 0);
+  const emails = raw.map((t) => String(t?.email || '').trim().toLowerCase()).filter(Boolean);
+  if (ids.length === 0 && emails.length === 0) return [];
+  const res = await executor.query(
+    `SELECT id, full_name, role FROM users
+     WHERE role::text = 'TECHNICIAN' AND (id = ANY($1::int[]) OR LOWER(email) = ANY($2::text[]))`,
+    [ids, emails]
+  );
+  return res.rows;
+}
+
+/**
+ * No-show report notifications. stage: 'SUBMITTED' -> Dean + Hall Admin (except the reporter);
+ * 'FORWARDED' -> Principal + Management.
+ */
+async function emitReportNotificationsInTx(client, { report, booking, stage, actorId = null }) {
+  if (!report?.id || !booking?.id) return [];
+  const ref = booking.booking_ref || `REQ-${booking.id}`;
+  const dateStr = formatDateOnly(booking.event_date);
+  const what = `${booking.department || 'Department'} did not attend "${booking.event_name || 'event'}" (${ref})${dateStr ? ` on ${dateStr}` : ''}`;
+
+  let recipients = [];
+  let title = '';
+  let urlFor = () => '/';
+  if (stage === 'SUBMITTED') {
+    const deans = await resolveUsersByRole(client, 'DEAN');
+    const admins = await resolveUsersByRole(client, 'ADMIN');
+    recipients = [...deans, ...admins].filter((u) => Number(u.id) !== Number(report.reported_by));
+    title = 'No-show Report';
+    urlFor = (u) => (String(u.role) === 'DEAN' ? '/dean-dashboard?tab=reports' : '/profile?tab=reports');
+  } else if (stage === 'FORWARDED') {
+    const principals = await resolveUsersByRole(client, 'PRINCIPAL');
+    const management = await resolveUsersByRole(client, 'MANAGEMENT');
+    recipients = [...principals, ...management];
+    title = 'No-show Report Forwarded by Dean';
+    urlFor = () => '/overview?tab=reports';
+  } else if (stage === 'CANCELLED') {
+    // Tell whoever raised it, and the Hall Admin(s), that the Dean dismissed the report
+    const reporter = await client.query('SELECT id, full_name, role FROM users WHERE id = $1', [report.reported_by]);
+    const admins = await resolveUsersByRole(client, 'ADMIN');
+    const seen = new Set();
+    recipients = [...reporter.rows, ...admins].filter((u) => {
+      if (Number(u.id) === Number(actorId) || seen.has(u.id)) return false;
+      seen.add(u.id);
+      return true;
+    });
+    title = 'No-show Report Cancelled by Dean';
+    urlFor = (u) => (String(u.role) === 'TECHNICIAN' ? '/technician' : '/profile?tab=reports');
+  }
+
+  const outboxIds = [];
+  for (const user of recipients) {
+    const created = await createNotificationInTx(client, {
+      recipientUserId: user.id,
+      booking,
+      eventType: `NO_SHOW_${stage}`,
+      historyId: `report${report.id}`,
+      title,
+      message: stage === 'CANCELLED'
+        ? `The Dean cancelled the report that ${what.charAt(0).toLowerCase()}${what.slice(1)}.${report.remarks ? ` Reason: ${report.remarks}` : ''}`
+        : `${what}.${report.remarks ? ` Note: ${report.remarks}` : ''}`,
+      actionUrl: urlFor(user),
+      pushBody: `${ref} · ${booking.department || 'Department'} did not attend.`,
+    });
+    if (created?.outboxId) outboxIds.push(created.outboxId);
+  }
+  return outboxIds;
+}
+
 /**
  * Resolve responsible role recipients and enqueue booking workflow notifications inside transaction.
  * Returns array of created outbox IDs to flush immediately after client.query('COMMIT').
@@ -224,142 +320,101 @@ async function emitBookingWorkflowNotificationsInTx(client, { booking, eventType
   const venueAndDate = `${resolvedAudName || 'Auditorium'}${dateStr ? ` on ${dateStr}` : ''}`;
 
   const specs = [];
+  const ownerLink = (owner) => {
+    const role = String(owner?.role || '').toUpperCase();
+    if (role === 'PRINCIPAL' || role === 'MANAGEMENT') return `/overview?tab=mine&booking=${encodeURIComponent(ref)}`;
+    return `/profile?tab=pending&booking=${encodeURIComponent(ref)}`;
+  };
 
   if (eventType === 'BOOKING_SUBMITTED') {
-    const principal = await resolvePrincipalRecipient(client);
-    if (principal) {
-      specs.push({
-        recipientUserId: principal.id,
-        title: 'New Booking Request Pending Sanction',
-        message: `${booking.department || 'Department'} requested ${venueAndDate} for "${eventLabel}" (${ref}).`,
-        actionUrl: `/profile?tab=pending&booking=${encodeURIComponent(ref)}`,
-        pushBody: `${ref} · ${eventLabel} (${venueAndDate}) awaits your sanction.`,
-      });
-    }
-  } else if (eventType === 'APPROVED_BY_PRINCIPAL') {
-    const dean = await resolveDeanRecipient(client, booking);
-    if (dean) {
+    const deans = await resolveUsersByRole(client, 'DEAN');
+    for (const dean of deans) {
       specs.push({
         recipientUserId: dean.id,
-        title: 'Sanctioned Booking Awaiting Dean Review',
-        message: `Principal sanctioned "${eventLabel}" (${ref}) at ${venueAndDate}. Academic clearance required.`,
+        title: 'New Booking Request',
+        message: `${booking.department || 'A department'} requested ${venueAndDate} for "${eventLabel}" (${ref}).`,
         actionUrl: `/dean-dashboard?tab=pending&booking=${encodeURIComponent(ref)}`,
-        pushBody: `${ref} · Principal sanctioned for ${venueAndDate}. Awaiting Dean review.`,
+        pushBody: `${ref} · ${booking.department || 'New request'} · ${venueAndDate}`,
       });
     }
-  } else if (eventType === 'REJECTED_BY_PRINCIPAL') {
-    const hod = await resolveHodRecipient(client, booking);
-    if (hod) {
-      const reasonSuffix = reason ? ` Reason: ${String(reason).trim()}` : '';
+  } else if (eventType === 'BOOKING_CONFIRMED_BY_DEAN') {
+    const owner = await resolveBookingOwner(client, booking);
+    if (owner) {
       specs.push({
-        recipientUserId: hod.id,
-        title: 'Booking Rejected by Principal',
-        message: `Your request "${eventLabel}" (${ref}) for ${venueAndDate} was rejected by Principal.${reasonSuffix}`,
-        actionUrl: `/profile?tab=pending&booking=${encodeURIComponent(ref)}`,
-        pushBody: `${ref} · Request rejected by Principal.`,
+        recipientUserId: owner.id,
+        title: 'Booking Confirmed',
+        message: `The Dean approved "${eventLabel}" (${ref}). ${venueAndDate} is reserved for you.`,
+        actionUrl: ownerLink(owner),
+        pushBody: `${ref} · Confirmed for ${venueAndDate}.`,
       });
     }
-  } else if (eventType === 'APPROVED_BY_DEAN') {
-    const hallAdmin = await resolveHallAdminRecipient(client, booking);
-    if (hallAdmin) {
+    const admins = await resolveUsersByRole(client, 'ADMIN');
+    for (const admin of admins) {
       specs.push({
-        recipientUserId: hallAdmin.id,
-        title: 'Dean Approved — Confirmation Required',
-        message: `Dean approved "${eventLabel}" (${ref}) at ${venueAndDate}. Proceed with venue operations & confirmation.`,
+        recipientUserId: admin.id,
+        title: 'Confirmed Booking — Assign Technicians',
+        message: `"${eventLabel}" (${ref}) by ${booking.department || 'a department'} is confirmed for ${venueAndDate}. Assign technicians.`,
         actionUrl: `/profile?tab=pending&booking=${encodeURIComponent(ref)}`,
-        pushBody: `${ref} · Ready for Hall Admin confirmation (${venueAndDate}).`,
+        pushBody: `${ref} · Assign technicians (${venueAndDate}).`,
       });
     }
   } else if (eventType === 'REJECTED_BY_DEAN') {
-    const hod = await resolveHodRecipient(client, booking);
-    if (hod) {
+    const owner = await resolveBookingOwner(client, booking);
+    if (owner) {
       const reasonSuffix = reason ? ` Reason: ${String(reason).trim()}` : '';
       specs.push({
-        recipientUserId: hod.id,
+        recipientUserId: owner.id,
         title: 'Booking Rejected by Dean',
-        message: `Your request "${eventLabel}" (${ref}) for ${venueAndDate} was rejected by Dean.${reasonSuffix}`,
-        actionUrl: `/profile?tab=pending&booking=${encodeURIComponent(ref)}`,
-        pushBody: `${ref} · Request rejected by Dean.`,
+        message: `Your request "${eventLabel}" (${ref}) for ${venueAndDate} was rejected.${reasonSuffix}`,
+        actionUrl: ownerLink(owner),
+        pushBody: `${ref} · Rejected by Dean.`,
       });
     }
-  } else if (eventType === 'ARRANGEMENTS_CHECKED') {
-    const hod = await resolveHodRecipient(client, booking);
-    if (hod) {
+  } else if (eventType === 'TECHNICIANS_ASSIGNED') {
+    const assigned = extractAllocatedTechnicians(booking);
+    const techSummary = assigned.map((t) => (t.name && t.phone ? `${t.name} (${t.phone})` : t.name || t.phone)).filter(Boolean).join(', ');
+    const owner = await resolveBookingOwner(client, booking);
+    if (owner) {
       specs.push({
-        recipientUserId: hod.id,
-        title: 'Venue Arrangements Verified',
-        message: `Hall Admin checked operational readiness for "${eventLabel}" (${ref}) at ${venueAndDate}. Final confirmation pending.`,
-        actionUrl: `/profile?tab=pending&booking=${encodeURIComponent(ref)}`,
-        pushBody: `${ref} · Hall Admin verified arrangements for ${venueAndDate}.`,
+        recipientUserId: owner.id,
+        title: 'Technicians Assigned',
+        message: `Technicians for "${eventLabel}" (${ref}) at ${venueAndDate}: ${techSummary || 'assigned'}.`,
+        actionUrl: ownerLink(owner),
+        pushBody: `${ref} · Technicians: ${techSummary || 'assigned'}`,
       });
     }
-  } else if (eventType === 'BOOKING_CONFIRMED') {
-    const hod = await resolveHodRecipient(client, booking);
-    if (hod) {
-      const assignedTechs = extractAllocatedTechnicians(booking);
-      const techSummary = assignedTechs
-        .map((t) => {
-          if (t.name && t.phone) return `${t.name} (${t.phone})`;
-          return t.name || t.phone;
-        })
-        .filter(Boolean)
-        .join(', ');
+    const techUsers = await resolveTechnicianUsers(client, booking);
+    for (const tech of techUsers) {
       specs.push({
-        recipientUserId: hod.id,
-        title: 'Auditorium Booking Confirmed',
-        message: techSummary
-          ? `Booking "${eventLabel}" (${ref}) at ${venueAndDate} is officially confirmed. Technician: ${techSummary}.`
-          : `Booking "${eventLabel}" (${ref}) at ${venueAndDate} is officially confirmed and venue-locked.`,
-        actionUrl: `/profile?tab=pending&booking=${encodeURIComponent(ref)}`,
-        pushBody: techSummary
-          ? `${ref} · Confirmed (${venueAndDate}). Tech: ${techSummary}`
-          : `${ref} · Confirmed for ${venueAndDate}.`,
+        recipientUserId: tech.id,
+        title: 'New Event Assignment',
+        message: `You are assigned to "${eventLabel}" (${ref}) by ${booking.department || 'a department'} at ${venueAndDate}.`,
+        actionUrl: `/technician?booking=${encodeURIComponent(ref)}`,
+        pushBody: `${ref} · Assigned: ${venueAndDate}`,
       });
     }
   } else if (eventType === 'BOOKING_CANCELLED_BY_HOD') {
-    if (previousStatus === 'PENDING_PRINCIPAL') {
-      const principal = await resolvePrincipalRecipient(client);
-      if (principal) {
-        specs.push({
-          recipientUserId: principal.id,
-          title: 'Booking Request Cancelled by HOD',
-          message: `"${eventLabel}" (${ref}) for ${venueAndDate} was cancelled before sanction.`,
-          actionUrl: `/profile?tab=all&booking=${encodeURIComponent(ref)}`,
-          pushBody: `${ref} · Request cancelled by HOD.`,
-        });
-      }
-    } else if (['APPROVED_BY_PRINCIPAL', 'PENDING_DEAN'].includes(previousStatus)) {
-      const dean = await resolveDeanRecipient(client, booking);
-      if (dean) {
+    if (['PENDING_DEAN', 'APPROVED_BY_PRINCIPAL', 'PENDING_PRINCIPAL'].includes(previousStatus)) {
+      const deans = await resolveUsersByRole(client, 'DEAN');
+      for (const dean of deans) {
         specs.push({
           recipientUserId: dean.id,
-          title: 'Booking Request Cancelled by HOD',
-          message: `"${eventLabel}" (${ref}) for ${venueAndDate} was cancelled prior to Dean approval.`,
+          title: 'Booking Request Withdrawn',
+          message: `"${eventLabel}" (${ref}) for ${venueAndDate} was withdrawn by ${booking.department || 'the requester'}.`,
           actionUrl: `/dean-dashboard?tab=all&booking=${encodeURIComponent(ref)}`,
-          pushBody: `${ref} · Request cancelled by HOD.`,
-        });
-      }
-    } else if (['APPROVED_BY_DEAN', 'PENDING_ADMIN', 'ADMIN_CHECKING', 'ARRANGEMENTS_CHECKED'].includes(previousStatus)) {
-      const hallAdmin = await resolveHallAdminRecipient(client, booking);
-      if (hallAdmin) {
-        specs.push({
-          recipientUserId: hallAdmin.id,
-          title: 'Booking Request Cancelled by HOD',
-          message: `"${eventLabel}" (${ref}) for ${venueAndDate} was cancelled prior to Hall Admin confirmation.`,
-          actionUrl: `/profile?tab=all&booking=${encodeURIComponent(ref)}`,
-          pushBody: `${ref} · Request cancelled by HOD.`,
+          pushBody: `${ref} · Request withdrawn.`,
         });
       }
     }
   } else if (eventType === 'BOOKING_CANCELLED_BY_ADMIN') {
-    const hod = await resolveHodRecipient(client, booking);
-    if (hod) {
+    const owner = await resolveBookingOwner(client, booking);
+    if (owner) {
       const reasonSuffix = reason ? ` Reason: ${String(reason).trim()}` : '';
       specs.push({
-        recipientUserId: hod.id,
+        recipientUserId: owner.id,
         title: 'Booking Cancelled by Hall Admin',
         message: `"${eventLabel}" (${ref}) at ${venueAndDate} was cancelled by Hall Admin.${reasonSuffix}`,
-        actionUrl: `/profile?tab=pending&booking=${encodeURIComponent(ref)}`,
+        actionUrl: ownerLink(owner),
         pushBody: `${ref} · Cancelled by Hall Admin.`,
       });
     }
@@ -459,6 +514,7 @@ async function markAllNotificationsAsRead({ userId }) {
 }
 
 module.exports = {
+  emitReportNotificationsInTx,
   resolvePrincipalRecipient,
   resolveDeanRecipient,
   resolveHallAdminRecipient,

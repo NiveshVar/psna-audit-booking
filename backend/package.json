@@ -6,7 +6,8 @@
   "scripts": {
     "start": "node server.js",
     "dev": "nodemon server.js",
-    "db:init": "node src/db/initDb.js"
+    "db:init": "node src/db/initDb.js",
+    "admin:reset": "node src/db/resetHallAdmin.js"
   },
   "keywords": [
     "express",

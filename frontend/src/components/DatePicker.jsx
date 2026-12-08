@@ -771,6 +771,11 @@ export function CalendarCard({
                 statusStyle += ' ring-2 ring-[#234060]/60 ring-offset-1'
               }
 
+              // Fade days spilling over from the previous/next month so the current month reads clearly
+              if (!cell.isCurrentMonth && !isSelected && !disabled) {
+                statusStyle += ' opacity-45'
+              }
+
               return (
                 <div key={idx} className="flex flex-col items-center justify-center p-0">
                   <button

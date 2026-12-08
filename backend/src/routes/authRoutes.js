@@ -17,7 +17,7 @@ const {
   resetPasswordLimiter,
 } = require('../middleware/rateLimitMiddleware');
 
-router.post('/register', verifyToken, requireRole('SUPER_HEAD', 'SUPER_ADMIN'), register);
+router.post('/register', verifyToken, requireRole('ADMIN', 'SUPER_HEAD', 'SUPER_ADMIN'), register);
 router.post('/login', loginLimiter, login);
 router.post('/forgot-password', forgotPasswordLimiter, forgotPassword);
 router.post('/reset-password', resetPasswordLimiter, resetPassword);

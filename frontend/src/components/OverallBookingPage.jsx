@@ -199,7 +199,7 @@ export default function OverallBookingPage() {
       }
       if (filterStatus !== 'ALL') {
         if (filterStatus === 'Pending' && b.statusConfig.statusKey !== REQUEST_STATUS.PENDING_PRINCIPAL && b.statusConfig.statusKey !== REQUEST_STATUS.PENDING_DEAN) return false
-        if (filterStatus === 'Principal Approved' && b.statusConfig.statusKey !== REQUEST_STATUS.PENDING_DEAN) return false
+        if (filterStatus === 'Awaiting Dean' && b.statusConfig.statusKey !== REQUEST_STATUS.PENDING_DEAN) return false
         if (filterStatus === 'Dean Approved' && b.statusConfig.statusKey !== REQUEST_STATUS.APPROVED) return false
         if (filterStatus === 'Confirmed' && b.statusConfig.statusKey !== REQUEST_STATUS.CONFIRMED) return false
         if (filterStatus === 'Rejected' && b.statusConfig.statusKey !== REQUEST_STATUS.REJECTED) return false
@@ -578,7 +578,7 @@ export default function OverallBookingPage() {
               >
                 <option value="ALL">All Statuses</option>
                 <option value="Pending">Pending</option>
-                <option value="Principal Approved">Principal Approved</option>
+                <option value="Awaiting Dean">Awaiting Dean</option>
                 <option value="Dean Approved">Dean Approved</option>
                 <option value="Confirmed">Confirmed</option>
                 <option value="Rejected">Rejected</option>

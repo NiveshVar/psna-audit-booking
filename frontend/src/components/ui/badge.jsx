@@ -35,7 +35,7 @@ const STATUS_META = {
     dot: 'bg-amber-500',
   },
   [REQUEST_STATUS.PENDING_PRINCIPAL]: {
-    label: 'Pending Principal',
+    label: 'Awaiting Dean',
     variant: 'sky',
     dot: 'bg-sky-500',
   },

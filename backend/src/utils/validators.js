@@ -2,7 +2,7 @@
  * Input Validators for Booking System
  */
 
-function validateBookingSubmission(data) {
+function validateBookingSubmission(data, { requireStaff = true } = {}) {
   const errors = [];
 
   if (!data.auditorium_id && !data.auditorium_name) {
@@ -47,13 +47,13 @@ function validateBookingSubmission(data) {
   }
 
   const staffName = data.booking_staff_name || data.staff_name;
-  if (!staffName || String(staffName).trim().length === 0) {
+  if (requireStaff && (!staffName || String(staffName).trim().length === 0)) {
     errors.push('Booking staff name is required.');
   }
 
   const staffPhone = data.booking_staff_phone || data.staff_phone;
   if (!staffPhone || String(staffPhone).trim().length === 0) {
-    errors.push('Booking staff phone number is required.');
+    if (requireStaff) errors.push('Booking staff phone number is required.');
   } else {
     const cleanPhone = String(staffPhone).replace(/\D/g, '');
     if (cleanPhone.length !== 10) {

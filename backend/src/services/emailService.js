@@ -513,6 +513,69 @@ async function notifyPasswordResetOtp(user, otp) {
   return sendMailSafe(recipient, subject, html);
 }
 
+/**
+ * Plain detail table shared by the new-flow emails
+ */
+function buildBookingDetailsTable(booking, statusText) {
+  const rows = [
+    ['Booking Ref', booking.booking_ref],
+    ['Requested by', booking.department || 'Department'],
+    ['Auditorium', booking.auditorium_name],
+    ['Event', booking.event_name],
+    ['Date', formatDate(booking.event_date)],
+    ['Time', `${booking.start_time} - ${booking.end_time}${booking.period_slot ? ` (${booking.period_slot})` : ''}`],
+    ['Participants', booking.participant_count || 'N/A'],
+    ['Staff', booking.booking_staff_name ? `${booking.booking_staff_name}${booking.booking_staff_phone ? ` (${booking.booking_staff_phone})` : ''}` : null],
+    ['Status', statusText],
+  ].filter(([, v]) => v !== null && v !== undefined && v !== '');
+  return `<table style="border-collapse: collapse; width: 100%; max-width: 600px; margin: 15px 0;">${rows
+    .map(([k, v], i) => `<tr${i % 2 === 0 ? ' style="background-color: #f7fafc;"' : ''}><td style="padding: 8px; border: 1px solid #e2e8f0;"><strong>${k}</strong></td><td style="padding: 8px; border: 1px solid #e2e8f0;">${v}</td></tr>`)
+    .join('')}</table>`;
+}
+
+/**
+ * New booking submitted -> Email Dean (the only approver)
+ */
+async function notifyDeanNewBookingRequest(booking, deanEmail) {
+  const subject = `[New Booking Request] Awaiting Dean approval - Ref: ${booking.booking_ref}`;
+  const html = `
+    <div style="font-family: Arial, sans-serif; color: #333; line-height: 1.6;">
+      <h2 style="color: #1a365d;">New auditorium booking request</h2>
+      <p>A booking request has been submitted by <strong>${booking.department || 'a department'}</strong> and is awaiting your approval.</p>
+      ${buildBookingDetailsTable(booking, '<strong style="color: #d97706;">Awaiting Dean approval</strong>')}
+      <p>Please sign in to review the request and the attached letter.</p>
+    </div>
+  `;
+  return sendMailSafe(deanEmail, subject, html);
+}
+
+/**
+ * Dean approved (booking is final) -> Email requester and Hall Admin
+ */
+async function notifyBookingConfirmedByDean(booking, { ownerEmail, adminEmail }) {
+  const subject = `[Booking Confirmed] ${booking.event_name} - ${booking.auditorium_name} - Ref: ${booking.booking_ref}`;
+  const ownerHtml = `
+    <div style="font-family: Arial, sans-serif; color: #333; line-height: 1.6;">
+      <h2 style="color: #276749;">Your booking is confirmed</h2>
+      <p>The Dean has approved your request. The date is now reserved for you.</p>
+      ${buildBookingDetailsTable(booking, '<strong style="color: #276749;">Confirmed</strong>')}
+    </div>
+  `;
+  const adminHtml = `
+    <div style="font-family: Arial, sans-serif; color: #333; line-height: 1.6;">
+      <h2 style="color: #2b6cb0;">Confirmed booking - assign technicians</h2>
+      <p>The Dean has approved the booking below. Please assign technicians for the event.</p>
+      ${buildBookingDetailsTable(booking, '<strong style="color: #276749;">Confirmed</strong>')}
+    </div>
+  `;
+  const results = [];
+  if (ownerEmail) results.push(await sendMailSafe(ownerEmail, subject, ownerHtml));
+  if (adminEmail && (!ownerEmail || adminEmail.toLowerCase() !== ownerEmail.toLowerCase())) {
+    results.push(await sendMailSafe(adminEmail, `[Assign Technicians] ${subject.replace('[Booking Confirmed] ', '')}`, adminHtml));
+  }
+  return results;
+}
+
 module.exports = {
   notifyPrincipalNewBooking,
   notifyDeanPrincipalApproved,
@@ -525,6 +588,8 @@ module.exports = {
   notifyBookingCancelled,
   notifyPasswordResetOtp,
   sendMailSafe,
+  notifyDeanNewBookingRequest,
+  notifyBookingConfirmedByDean,
   // Backward compatibility aliases
   notifyDeanNewBooking: notifyPrincipalNewBooking,
   notifyPrincipalDeanApproved: notifyDeanPrincipalApproved,

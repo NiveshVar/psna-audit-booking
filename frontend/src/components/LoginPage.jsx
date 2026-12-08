@@ -1,11 +1,9 @@
 import { useState } from 'react'
 import { useNavigate, useLocation, Link } from 'react-router-dom'
+import { CalendarDays } from 'lucide-react'
 import { useBooking } from '../context/BookingContext'
-import { DEPARTMENTS, getDepartmentByName } from '../data/departments'
-import { User, GraduationCap, Building2, SlidersHorizontal, ShieldCheck, Mail, Lock } from 'lucide-react'
+import { getHomeRouteForRole } from '../utils/roleRoutes'
 import AuthSplitShell, {
-  AUTH_INPUT_CLASS,
-  AUTH_LABEL_CLASS,
   AuthAlert,
   AuthPasswordField,
   AuthSubmitButton,
@@ -13,401 +11,161 @@ import AuthSplitShell, {
 } from './AuthSplitShell'
 import ForgotPasswordModal from './ForgotPasswordModal'
 
+const PORTALS = [
+  { key: 'DEPARTMENT', label: 'Department' },
+  { key: 'MANAGEMENT', label: 'Management' },
+]
+
+// Old role-specific addresses (/dean-login, /principal-login, /hall-admin-login…) open the Management tab
+function getInitialPortal(pathname) {
+  return /dean|principal|hall/i.test(pathname) ? 'MANAGEMENT' : 'DEPARTMENT'
+}
+
 export default function LoginPage() {
   const navigate = useNavigate()
   const location = useLocation()
-  const { loginWithCredentials } = useBooking()
+  const { loginWithCredentials, logout } = useBooking()
 
-  // Determine initial tab from path if applicable
-  const getInitialPortal = () => {
-    if (location.pathname.includes('principal')) return 'PRINCIPAL'
-    if (location.pathname.includes('dean')) return 'DEAN'
-    if (location.pathname.includes('hall')) return 'HALL_ADMIN'
-    return 'HOD'
-  }
-
-  const [activePortal, setActivePortal] = useState(getInitialPortal) // 'HOD' | 'DEAN' | 'PRINCIPAL' | 'HALL_ADMIN'
-
-  // Input states
-  const [hodEmail, setHodEmail] = useState('')
-  const [hodDepartment, setHodDepartment] = useState(DEPARTMENTS[0].name)
-  const [deanEmail, setDeanEmail] = useState('')
-  const [principalEmail, setPrincipalEmail] = useState('')
-  const [hallAdminEmail, setHallAdminEmail] = useState('')
-
+  const [portal, setPortal] = useState(() => getInitialPortal(location.pathname))
+  const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [showPassword, setShowPassword] = useState(false)
   const [errorMessage, setErrorMessage] = useState('')
   const [isLoading, setIsLoading] = useState(false)
   const [forgotOpen, setForgotOpen] = useState(false)
 
-  const handlePortalSwitch = (role) => {
-    setActivePortal(role)
+  const switchPortal = (key) => {
+    if (key === portal) return
+    setPortal(key)
     setErrorMessage('')
     setPassword('')
   }
 
-  // 1. Handle HOD Login
-  const handleHodSubmit = async (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault()
     setErrorMessage('')
 
-    const cleanEmail = hodEmail.trim().toLowerCase()
-    const cleanPass = password.trim()
-
+    const cleanEmail = email.trim().toLowerCase()
     if (!cleanEmail) {
-      setErrorMessage('Please enter your HOD institutional email or faculty username.')
+      setErrorMessage('Enter your email address.')
       return
     }
-
-    if (!cleanPass) {
-      setErrorMessage('Please enter your password.')
-      return
-    }
-
-    setIsLoading(true)
-    try {
-      const user = await loginWithCredentials(cleanEmail, cleanPass, 'HOD')
-      if (user) {
-        navigate('/home', { replace: true })
-      }
-    } catch (err) {
-      setErrorMessage(err.message || 'Invalid credentials for HOD login.')
-    } finally {
-      setIsLoading(false)
-    }
-  }
-
-  // 2. Handle Dean Login
-  const handleDeanSubmit = async (e) => {
-    e.preventDefault()
-    setErrorMessage('')
-
-    const cleanInput = deanEmail.trim().toLowerCase()
-    const cleanPass = password.trim()
-
-    if (!cleanInput) {
-      setErrorMessage('Please enter your Dean email or administrative username.')
-      return
-    }
-
-    if (!cleanPass) {
-      setErrorMessage('Please enter your password.')
+    if (!password) {
+      setErrorMessage('Enter your password.')
       return
     }
 
     setIsLoading(true)
     try {
-      const user = await loginWithCredentials(cleanInput, cleanPass, 'DEAN')
-      if (user) {
-        navigate('/dean-dashboard', { replace: true })
+      if (portal === 'DEPARTMENT') {
+        const user = await loginWithCredentials(cleanEmail, password, 'HOD')
+        if (user) navigate('/home', { replace: true })
+        return
       }
+
+      // Management sign-in: the account itself decides the role (Principal, Dean, Hall Admin…)
+      const user = await loginWithCredentials(cleanEmail, password)
+      if (!user) return
+      if (String(user.role).toUpperCase() === 'HOD') {
+        logout()
+        setErrorMessage('This is a department account. Sign in under Department.')
+        return
+      }
+      navigate(getHomeRouteForRole(user.role), { replace: true })
     } catch (err) {
-      setErrorMessage(err.message || 'Invalid credentials for Dean login.')
+      if (err?.status === 401 || err?.status === 400) {
+        setErrorMessage('Incorrect email or password.')
+      } else if (err?.status === 429) {
+        setErrorMessage('Too many attempts. Please wait a few minutes and try again.')
+      } else {
+        setErrorMessage('Unable to sign in right now. Check your connection and try again.')
+      }
     } finally {
       setIsLoading(false)
     }
   }
-
-  // 3. Handle Principal Login
-  const handlePrincipalSubmit = async (e) => {
-    e.preventDefault()
-    setErrorMessage('')
-
-    const cleanInput = principalEmail.trim().toLowerCase()
-    const cleanPass = password.trim()
-
-    if (!cleanInput) {
-      setErrorMessage('Please enter your Principal email or username.')
-      return
-    }
-
-    if (!cleanPass) {
-      setErrorMessage('Please enter your password.')
-      return
-    }
-
-    setIsLoading(true)
-    try {
-      const user = await loginWithCredentials(cleanInput, cleanPass, 'PRINCIPAL')
-      if (user) {
-        navigate('/profile', { replace: true })
-      }
-    } catch (err) {
-      setErrorMessage(err.message || 'Invalid credentials for Principal login.')
-    } finally {
-      setIsLoading(false)
-    }
-  }
-
-  // 4. Handle Hall Admin Login
-  const handleHallAdminSubmit = async (e) => {
-    e.preventDefault()
-    setErrorMessage('')
-
-    const cleanInput = hallAdminEmail.trim().toLowerCase()
-    const cleanPass = password.trim()
-
-    if (!cleanInput) {
-      setErrorMessage('Please enter your Hall Admin email or estate username.')
-      return
-    }
-
-    if (!cleanPass) {
-      setErrorMessage('Please enter your password.')
-      return
-    }
-
-    setIsLoading(true)
-    try {
-      const user = await loginWithCredentials(cleanInput, cleanPass, 'ADMIN')
-      if (user) {
-        navigate('/profile', { replace: true })
-      }
-    } catch (err) {
-      setErrorMessage(err.message || 'Invalid credentials for Hall Admin login.')
-    } finally {
-      setIsLoading(false)
-    }
-  }
-
-  const getRoleConfig = () => {
-    switch (activePortal) {
-      case 'DEAN':
-        return {
-          badge: 'Dean Portal',
-          title: 'Dean Administration',
-          desc: 'Academic clearances & venue sanction recommendations',
-          leftRole: 'Academic Governance',
-          leftHeading: 'Dean Review & Sanction Portal',
-        }
-      case 'PRINCIPAL':
-        return {
-          badge: 'Principal Portal',
-          title: 'Executive Sanctions',
-          desc: 'Institutional authority & clearance portal',
-          leftRole: 'Executive Office',
-          leftHeading: 'Executive Governance & Clearances',
-        }
-      case 'HALL_ADMIN':
-        return {
-          badge: 'Hall Operations',
-          title: 'Auditorium Head Login',
-          desc: 'Acoustics, technical staff allocation & final booking confirmation',
-          leftRole: 'Estate & Operations',
-          leftHeading: 'Technical Operations & Clearance',
-        }
-      case 'HOD':
-      default:
-        return {
-          badge: 'Faculty Portal',
-          title: 'HOD Sign In',
-          desc: 'Department venue reservations & request management',
-          leftRole: 'Department Faculty',
-          leftHeading: 'Institutional Venue Reservations & Clearances',
-        }
-    }
-  }
-
-  const roleConfig = getRoleConfig()
 
   return (
-    <AuthSplitShell
-      badge={roleConfig.badge}
-      title={roleConfig.title}
-      description={roleConfig.desc}
-      leftRoleLabel={roleConfig.leftRole}
-      leftHeading={roleConfig.leftHeading}
-    >
-      {/* Role Switcher Segmented Control */}
-      <div className="mb-5 p-1 rounded-xl bg-[#F1F5F9] border border-[#E2E8F0] grid grid-cols-2 sm:grid-cols-4 gap-1">
-        {[
-          { key: 'HOD', label: 'HOD', Icon: User },
-          { key: 'DEAN', label: 'Dean', Icon: GraduationCap },
-          { key: 'PRINCIPAL', label: 'Principal', Icon: Building2 },
-          { key: 'HALL_ADMIN', label: 'Hall Admin', Icon: SlidersHorizontal },
-        ].map(({ key, label, Icon }) => (
-          <button
-            key={key}
-            type="button"
-            onClick={() => handlePortalSwitch(key)}
-            className={`h-9 px-2 rounded-lg text-xs font-semibold transition-all flex items-center justify-center gap-1.5 ${
-              activePortal === key
-                ? 'bg-[#234060] text-white shadow-xs'
-                : 'text-[#475569] hover:text-[#0F172A] hover:bg-white'
-            }`}
-          >
-            <Icon className="w-3.5 h-3.5" />
-            <span>{label}</span>
-          </button>
-        ))}
+    <AuthSplitShell title="Sign in" description="Auditorium Booking System">
+      <div
+        role="tablist"
+        aria-label="Account type"
+        className="grid grid-cols-2 p-1 mb-6 rounded-lg bg-[#F1F5F9] border border-[#E2E8F0]"
+      >
+        {PORTALS.map(({ key, label }) => {
+          const active = portal === key
+          return (
+            <button
+              key={key}
+              type="button"
+              role="tab"
+              aria-selected={active}
+              onClick={() => switchPortal(key)}
+              className={`h-9 rounded-md text-sm font-medium transition-colors ${
+                active
+                  ? 'bg-white text-[#0F172A] shadow-[0_1px_2px_rgba(15,23,42,0.08)]'
+                  : 'text-[#64748B] hover:text-[#0F172A]'
+              }`}
+            >
+              {label}
+            </button>
+          )
+        })}
       </div>
 
       {errorMessage && <AuthAlert variant="error">{errorMessage}</AuthAlert>}
 
-      {/* 1. HOD FORM */}
-      {activePortal === 'HOD' && (
-        <form onSubmit={handleHodSubmit} className="text-left space-y-4 wm-enter">
-          <div>
-            <label className={AUTH_LABEL_CLASS}>DEPARTMENT</label>
-            <select
-              value={hodDepartment}
-              onChange={(e) => {
-                setHodDepartment(e.target.value)
-                const dept = getDepartmentByName(e.target.value)
-                if (dept) setHodEmail(dept.email)
-              }}
-              className={AUTH_INPUT_CLASS}
+      <form onSubmit={handleSubmit} noValidate className="space-y-4">
+        <AuthTextField
+          id="login-email"
+          label="Email"
+          type="email"
+          value={email}
+          onChange={(e) => setEmail(e.target.value)}
+          autoComplete="username"
+          autoFocus
+        />
+
+        <AuthPasswordField
+          id="login-password"
+          label="Password"
+          value={password}
+          onChange={(e) => setPassword(e.target.value)}
+          showPassword={showPassword}
+          onToggleShow={() => setShowPassword((v) => !v)}
+          rightLabel={
+            <button
+              type="button"
+              onClick={() => setForgotOpen(true)}
+              className="text-[13px] font-medium text-[#234060] hover:underline"
             >
-              {DEPARTMENTS.map((dept) => (
-                <option key={dept.name} value={dept.name}>
-                  {dept.name} ({dept.code})
-                </option>
-              ))}
-            </select>
-          </div>
+              Forgot password?
+            </button>
+          }
+        />
 
-          <AuthTextField
-            label="HOD EMAIL OR USERNAME"
-            icon={Mail}
-            value={hodEmail}
-            onChange={(e) => setHodEmail(e.target.value)}
-            placeholder="e.g. hod.cse@college.edu"
-          />
+        <div className="pt-2">
+          <AuthSubmitButton isLoading={isLoading} />
+        </div>
+      </form>
 
-          <AuthPasswordField
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            showPassword={showPassword}
-            onToggleShow={() => setShowPassword(!showPassword)}
-            icon={Lock}
-          />
-
-          <AuthSubmitButton
-            isLoading={isLoading}
-            loadingText="Logging in as HOD..."
-            label="Login as HOD"
-          />
-        </form>
-      )}
-
-      {/* 2. DEAN FORM */}
-      {activePortal === 'DEAN' && (
-        <form onSubmit={handleDeanSubmit} className="text-left space-y-4 wm-enter">
-          <AuthTextField
-            label="DEAN EMAIL OR USERNAME"
-            icon={Mail}
-            value={deanEmail}
-            onChange={(e) => setDeanEmail(e.target.value)}
-            placeholder="e.g. dean.academics@college.edu"
-          />
-
-          <AuthPasswordField
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            showPassword={showPassword}
-            onToggleShow={() => setShowPassword(!showPassword)}
-            icon={Lock}
-          />
-
-          <AuthSubmitButton
-            isLoading={isLoading}
-            loadingText="Logging in as Dean..."
-            label="Login as Dean"
-          />
-        </form>
-      )}
-
-      {/* 3. PRINCIPAL FORM */}
-      {activePortal === 'PRINCIPAL' && (
-        <form onSubmit={handlePrincipalSubmit} className="text-left space-y-4 wm-enter">
-          <AuthTextField
-            label="PRINCIPAL EMAIL OR USERNAME"
-            icon={Mail}
-            value={principalEmail}
-            onChange={(e) => setPrincipalEmail(e.target.value)}
-            placeholder="e.g. principal@college.edu"
-          />
-
-          <AuthPasswordField
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            showPassword={showPassword}
-            onToggleShow={() => setShowPassword(!showPassword)}
-            icon={Lock}
-          />
-
-          <AuthSubmitButton
-            isLoading={isLoading}
-            loadingText="Logging in as Principal..."
-            label="Login to Principal Portal"
-          />
-        </form>
-      )}
-
-      {/* 4. HALL ADMIN FORM */}
-      {activePortal === 'HALL_ADMIN' && (
-        <form onSubmit={handleHallAdminSubmit} className="text-left space-y-4 wm-enter">
-          <AuthTextField
-            label="HALL ADMIN EMAIL OR USERNAME"
-            icon={Mail}
-            value={hallAdminEmail}
-            onChange={(e) => setHallAdminEmail(e.target.value)}
-            placeholder="e.g. auditorium.head@college.edu"
-          />
-
-          <AuthPasswordField
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            showPassword={showPassword}
-            onToggleShow={() => setShowPassword(!showPassword)}
-            icon={Lock}
-          />
-
-          <AuthSubmitButton
-            isLoading={isLoading}
-            loadingText="Logging in as Hall Admin..."
-            label="Login as Hall Admin"
-          />
-        </form>
-      )}
-
-      <div className="text-center mt-4">
-        <button
-          type="button"
-          onClick={() => setForgotOpen(true)}
-          className="text-xs font-semibold text-[#234060] hover:underline"
-        >
-          Forgot password? Reset via email OTP
-        </button>
+      <div className="my-5 flex items-center gap-3 text-xs text-[#94A3B8]">
+        <span className="h-px flex-1 bg-[#E2E8F0]" />
+        <span>or</span>
+        <span className="h-px flex-1 bg-[#E2E8F0]" />
       </div>
-
-      {/* Super Head Link */}
-      <div className="mt-5 pt-4 border-t border-[#E2E8F0] flex flex-wrap items-center justify-between gap-2">
-        <Link
-          to="/super-head-login"
-          className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#234060] hover:text-[#182D44] hover:underline transition-colors py-1 px-2.5 rounded-lg hover:bg-[#EEF3F8]"
-        >
-          <ShieldCheck className="w-4 h-4" />
-          <span>Super Head Governance Login →</span>
-        </Link>
-        <span className="text-[11px] font-medium text-[#475569] hidden sm:inline">Protected System</span>
-      </div>
+      <Link
+        to="/availability"
+        className="w-full h-11 rounded-lg border border-[#CBD5E1] bg-white text-sm font-semibold text-[#0F172A] hover:bg-[#F7F9FB] transition-colors flex items-center justify-center gap-2"
+      >
+        <CalendarDays className="w-4 h-4 text-[#234060]" />
+        <span>Check hall availability</span>
+      </Link>
 
       <ForgotPasswordModal
         open={forgotOpen}
         onClose={() => setForgotOpen(false)}
-        defaultEmail={(() => {
-          const activeInput =
-            activePortal === 'DEAN'
-              ? deanEmail
-              : activePortal === 'PRINCIPAL'
-              ? principalEmail
-              : activePortal === 'HALL_ADMIN'
-              ? hallAdminEmail
-              : hodEmail
-          return activeInput.includes('@') ? activeInput : ''
-        })()}
+        defaultEmail={email.includes('@') ? email.trim() : ''}
       />
     </AuthSplitShell>
   )

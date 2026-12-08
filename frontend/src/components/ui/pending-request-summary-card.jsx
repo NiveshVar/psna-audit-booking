@@ -2,12 +2,13 @@ import { Eye } from 'lucide-react'
 import { Card, CardContent } from './card'
 import { Button } from './button'
 import { formatDepartmentLabel } from '../../data/departments'
+import { LetterButton } from './letter-button'
 
 /**
  * Compact inbox-style card showing Ref ID, status, Event Name, and Department
  * who raised the booking, with a single Details & Review trigger.
  */
-export function PendingRequestSummaryCard({ request, statusPill, onReview }) {
+export function PendingRequestSummaryCard({ request, statusPill, onReview, showLetter = false }) {
   const raisedByLabel = request.hodName || formatDepartmentLabel(request.department)
   const showDeptParen =
     request.department &&
@@ -40,18 +41,21 @@ export function PendingRequestSummaryCard({ request, statusPill, onReview }) {
           </p>
         </div>
 
-        <Button
-          variant="primary"
-          size="sm"
-          onClick={(e) => {
-            e.stopPropagation()
-            onReview(request)
-          }}
-          className="w-full sm:w-auto shrink-0 justify-center whitespace-nowrap"
-        >
-          <Eye className="w-3.5 h-3.5" />
-          <span>View Details &amp; Decide</span>
-        </Button>
+        <div className="flex flex-col sm:flex-row gap-2 shrink-0 w-full sm:w-auto">
+          {showLetter && <LetterButton request={request} variant="button" stopPropagation className="h-8" />}
+          <Button
+            variant="primary"
+            size="sm"
+            onClick={(e) => {
+              e.stopPropagation()
+              onReview(request)
+            }}
+            className="w-full sm:w-auto justify-center whitespace-nowrap"
+          >
+            <Eye className="w-3.5 h-3.5" />
+            <span>View Details &amp; Decide</span>
+          </Button>
+        </div>
       </CardContent>
     </Card>
   )

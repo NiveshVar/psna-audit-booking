@@ -133,16 +133,15 @@ export default function HomePage() {
               </h2>
             </div>
             <span className="text-xs text-[#475569] font-medium">
-              HOD → Principal → Dean → Hall Admin
+              Department → Dean → Hall Admin
             </span>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             {[
-              { step: '01', role: 'Department HOD', detail: 'Submits event date, slot & event details' },
-              { step: '02', role: 'Principal Office', detail: 'Reviews & grants executive institutional sanction' },
-              { step: '03', role: 'Dean Academics', detail: 'Verifies academic schedule & recommends hall' },
-              { step: '04', role: 'Hall Admin', detail: 'Assigns technicians & confirms booking' },
+              { step: '01', role: 'Department', detail: 'Checks the calendar and submits the request with the signed letter' },
+              { step: '02', role: 'Dean', detail: 'Approves the request, which confirms the date' },
+              { step: '03', role: 'Hall Admin', detail: 'Assigns technicians for the event' },
             ].map((item, idx, arr) => (
               <div
                 key={item.step}

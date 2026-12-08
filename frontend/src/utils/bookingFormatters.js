@@ -124,8 +124,8 @@ export function getUnifiedStatusMeta(rawOrOverallStatus) {
   ) {
     return { statusKey: REQUEST_STATUS.APPROVED, label: 'Dean Approved' }
   }
-  if (s === 'APPROVED_BY_PRINCIPAL' || s === 'PENDING_DEAN') {
-    return { statusKey: REQUEST_STATUS.PENDING_DEAN, label: 'Pending Dean' }
+  if (s === 'APPROVED_BY_PRINCIPAL' || s === 'PENDING_DEAN' || s === 'PENDING_PRINCIPAL') {
+    return { statusKey: REQUEST_STATUS.PENDING_DEAN, label: 'Awaiting Dean' }
   }
   if (s === 'CANCELLED' || s.includes('CANCEL')) {
     return { statusKey: 'CANCELLED', label: 'Cancelled' }
@@ -140,7 +140,7 @@ export function getUnifiedStatusMeta(rawOrOverallStatus) {
     return { statusKey: REQUEST_STATUS.REJECTED, label: 'Rejected' }
   }
 
-  return { statusKey: REQUEST_STATUS.PENDING_PRINCIPAL, label: 'Pending Principal' }
+  return { statusKey: REQUEST_STATUS.PENDING_DEAN, label: 'Awaiting Dean' }
 }
 
 /**
