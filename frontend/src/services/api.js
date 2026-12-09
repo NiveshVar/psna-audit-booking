@@ -92,6 +92,13 @@ async function request(endpoint, options = {}) {
       headers,
     });
 
+    // Sliding session: the server sends a renewed token while the user stays active. Only adopt it if
+    // the stored token is still the one this request used (another tab may have signed in as someone else).
+    const refreshedToken = response.headers.get('X-Refreshed-Token');
+    if (refreshedToken && token && getAuthToken() === token) {
+      setAuthToken(refreshedToken);
+    }
+
     const data = await response.json().catch(() => ({}));
 
     if (!response.ok) {

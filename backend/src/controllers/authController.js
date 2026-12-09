@@ -192,7 +192,7 @@ const login = async (req, res) => {
     const token = jwt.sign(
       payload,
       getJwtSecret(),
-      { expiresIn: process.env.JWT_EXPIRES_IN || '24h' }
+      { expiresIn: process.env.JWT_EXPIRES_IN || '30d' }
     );
 
     return res.status(200).json({
@@ -324,7 +324,7 @@ const updateProfile = async (req, res) => {
     const token = jwt.sign(
       payload,
       getJwtSecret(),
-      { expiresIn: process.env.JWT_EXPIRES_IN || '24h' }
+      { expiresIn: process.env.JWT_EXPIRES_IN || '30d' }
     );
 
     return res.status(200).json({
@@ -406,7 +406,7 @@ const changePassword = async (req, res) => {
         tv: Number(updated.token_version ?? 0),
       },
       getJwtSecret(),
-      { expiresIn: process.env.JWT_EXPIRES_IN || '24h' }
+      { expiresIn: process.env.JWT_EXPIRES_IN || '30d' }
     );
 
     return res.status(200).json({

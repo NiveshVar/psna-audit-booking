@@ -121,7 +121,7 @@ export default function PwaInstallPrompt() {
           {canNativeInstall ? (
             <>
               <p className="text-xs text-[#475569] mt-0.5 leading-snug">
-                Add to your desktop or home screen for instant institutional access.
+                Add it to your home screen for quick access.
               </p>
               <div className="mt-2.5 flex items-center gap-2">
                 <Button

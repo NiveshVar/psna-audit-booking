@@ -3,18 +3,15 @@ import { useNavigate, useSearchParams } from 'react-router-dom'
 import {
   Clock,
   MapPin,
-  Users,
-  Check,
   XCircle,
-  AlertCircle,
   Upload,
   X,
   User,
   Phone,
-  ShieldCheck,
   Send,
-  CalendarDays,
+  CheckCircle2,
   FileText,
+  Eye,
 } from 'lucide-react'
 import Navbar from './Navbar'
 import { CalendarCard } from './DatePicker'
@@ -27,15 +24,18 @@ import { Button } from './ui/button'
 import { NotificationBanner } from './ui/feedback'
 import { formatTime12h } from '../utils/bookingFormatters'
 
+// Accepts "02:00 PM" (form values) and "14:00" / "14:00:00" (times stored on bookings)
 function timeToMinutes(timeStr) {
   if (!timeStr) return 0
-  const match = String(timeStr).match(/^(\d{1,2}):(\d{2})\s*(AM|PM)$/i)
+  const match = String(timeStr).trim().match(/^(\d{1,2}):(\d{2})(?::\d{2})?\s*(AM|PM)?$/i)
   if (!match) return 0
   let hours = parseInt(match[1], 10)
   const minutes = parseInt(match[2], 10)
-  const ampm = match[3].toUpperCase()
-  if (ampm === 'PM' && hours < 12) hours += 12
-  if (ampm === 'AM' && hours === 12) hours = 0
+  if (match[3]) {
+    const ampm = match[3].toUpperCase()
+    if (ampm === 'PM' && hours < 12) hours += 12
+    if (ampm === 'AM' && hours === 12) hours = 0
+  }
   return hours * 60 + minutes
 }
 
@@ -126,7 +126,6 @@ export default function BookingPage() {
   const [staffName, setStaffName] = useState('')
   const [staffPhone, setStaffPhone] = useState('')
   const [eventPurpose, setEventPurpose] = useState('')
-  const [participantCount, setParticipantCount] = useState('')
 
   // 4. Poster
   const [posterData, setPosterData] = useState(null) // { url, name, size }
@@ -158,6 +157,8 @@ export default function BookingPage() {
       return
     }
     setLetterRawFile(file)
+    // A missing-letter warning no longer applies once a letter is attached
+    setStepError((prev) => (/letter/i.test(prev) ? '' : prev))
   }
 
   // Submission & Feedback State
@@ -165,6 +166,8 @@ export default function BookingPage() {
   const [submissionSuccess, setSubmissionSuccess] = useState(null)
   const [stepError, setStepError] = useState('')
   const [activeBookingModal, setActiveBookingModal] = useState(null)
+  const [reviewOpen, setReviewOpen] = useState(false)
+  const [reviewDetails, setReviewDetails] = useState(null)
 
   const selectedHall =
     venues.find((h) => h.id === selectedHallId || String(h.dbId) === String(selectedHallId)) ||
@@ -392,66 +395,13 @@ export default function BookingPage() {
     customEndTime
   )
 
-  // Live Progress Indicator Calculations
   const cleanStaffPhone = staffPhone.replace(/\D/g, '')
 
-  const isStage1Complete = Boolean(selectedHallId && selectedDate && selectedDate.getTime() >= todayTime)
-  const isStage2Complete = Boolean(
-    (bookingMode === 'SESSION' && selectedSessionId) ||
-    (bookingMode === 'CUSTOM' && customStartTime && customEndTime && timeToMinutes(customEndTime) > timeToMinutes(customStartTime))
-  )
-  const isStage3Complete = Boolean(
-    eventName.trim().length > 0 &&
-    (!isDepartment || (staffName.trim().length > 0 && cleanStaffPhone.length === 10))
-  )
-  // Documents: the signed letter is the only required file, and only for departments
-  const isStage4Complete = isDepartment ? Boolean(letterRawFile) : true
-
-  const stagesList = [
-    {
-      id: 'auditorium',
-      sectionId: 'section-auditorium',
-      num: 1,
-      title: 'Auditorium & Date',
-      subtitle: `${selectedHall.name.split(' ')[0]} · ${dKey}`,
-      isComplete: isStage1Complete,
-    },
-    {
-      id: 'time',
-      sectionId: 'section-time',
-      num: 2,
-      title: 'Time & Slot',
-      subtitle: bookingMode === 'SESSION'
-        ? (activeSessions.find((s) => s.id === selectedSessionId)?.label || 'FN')
-        : `${customStartTime}–${customEndTime}`,
-      isComplete: isStage2Complete,
-    },
-    {
-      id: 'event',
-      sectionId: 'section-event',
-      num: 3,
-      title: 'Event Details',
-      subtitle: eventName.trim()
-        ? (eventName.length > 20 ? `${eventName.slice(0, 18)}...` : eventName)
-        : 'Title & Faculty',
-      isComplete: isStage3Complete,
-    },
-    {
-      id: 'poster',
-      sectionId: 'section-poster',
-      num: 4,
-      title: 'Letter & Poster',
-      subtitle: letterRawFile ? 'Letter attached' : isDepartment ? 'Upload letter' : 'Optional',
-      isComplete: isStage4Complete,
-    },
-  ]
-
-  const completedCount = [isStage1Complete, isStage2Complete, isStage3Complete, isStage4Complete].filter(Boolean).length
-  const progressPercentage = Math.round((completedCount / 4) * 100)
-
   // Form Submission
-  const handleFinalSubmit = async (e) => {
-    if (e) e.preventDefault()
+  // Validates the form. Without { confirmed: true } it opens the review step; the review's
+  // "Confirm booking" calls it again with confirmed: true to submit.
+  const handleFinalSubmit = async (e, { confirmed = false } = {}) => {
+    if (e?.preventDefault) e.preventDefault()
     setStepError('')
 
     // 1. Validate Auditorium & Date
@@ -503,11 +453,6 @@ export default function BookingPage() {
       document.getElementById('section-event')?.scrollIntoView({ behavior: 'smooth', block: 'center' })
       return
     }
-    if (participantCount && Number(participantCount) > Number(selectedHall.seats)) {
-      setStepError(`Expected participants (${participantCount}) exceed ${selectedHall.name} capacity (${selectedHall.seats} seats).`)
-      document.getElementById('section-event')?.scrollIntoView({ behavior: 'smooth', block: 'center' })
-      return
-    }
 
     // 4. Signed letter (departments only; the poster is optional for everyone)
     if (isDepartment && !letterRawFile) {
@@ -553,6 +498,13 @@ export default function BookingPage() {
         auditoriumName: selectedHall.name,
       })
       setStepError('This slot is already booked. Please choose another session or date.')
+      setReviewOpen(false)
+      return
+    }
+
+    if (!confirmed) {
+      setReviewDetails({ period: periodSlotName, startTime, endTime })
+      setReviewOpen(true)
       return
     }
 
@@ -582,7 +534,6 @@ export default function BookingPage() {
         period_slot: periodSlotName,
         startTime,
         endTime,
-        expectedParticipants: participantCount || Math.floor(selectedHall.seats * 0.75),
         purpose: eventPurpose.trim() || 'Department academic seminar and presentation session.',
         posterUrl: posterData?.url || null,
         posterName: posterData?.name || null,
@@ -591,9 +542,11 @@ export default function BookingPage() {
       })
 
       setSubmissionSuccess({
-        type: 'pipeline',
         reqId: newReq.id,
-        msg: `Request ${newReq.id} has been sent to the Dean for approval. You will be notified when it is decided.`,
+        hall: selectedHall.name,
+        date: selectedDate.toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }),
+        session: `${periodSlotName} (${startTime} – ${endTime})`,
+        eventName: eventName.trim(),
       })
 
       // Reset form
@@ -601,14 +554,14 @@ export default function BookingPage() {
       setStaffName('')
       setStaffPhone('')
       setEventPurpose('')
-      setParticipantCount('')
       setPosterData(null)
       setPosterRawFile(null)
       setLetterRawFile(null)
-      window.scrollTo({ top: 0, behavior: 'smooth' })
+      setReviewOpen(false)
     } catch (err) {
       console.error('Error submitting booking:', err)
       setStepError(err.message || 'Failed to submit booking request.')
+      setReviewOpen(false)
     } finally {
       setIsSubmitting(false)
     }
@@ -618,12 +571,10 @@ export default function BookingPage() {
     <div className="min-h-screen bg-[#F7F9FB] text-[#0F172A]">
       <Navbar />
 
-      <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8 space-y-5 pb-28 lg:pb-14">
+      <main className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8 space-y-5 pb-14">
         <PageHeader
-          eyebrow="Single-Page Reservation Form"
-          eyebrowIcon={CalendarDays}
-          title="Auditorium Booking & Scheduling"
-          description="Complete the venue, schedule, coordinator, and event asset sections below to submit an institutional booking request."
+          title="Book an auditorium"
+          description="Choose a hall, date and session, then add the event details."
           actions={
             <span className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-[#EEF3F8] border border-[#234060]/15 text-xs font-semibold text-[#234060]">
               <MapPin className="w-3.5 h-3.5 shrink-0" />
@@ -634,95 +585,19 @@ export default function BookingPage() {
           }
         />
 
-        {submissionSuccess && (
-          <NotificationBanner
-            variant="success"
-            title={submissionSuccess.msg}
-            message="Track approval progress in real time under Dashboard & Requests."
-            action={
-              <Button size="xs" onClick={() => navigate('/profile')}>
-                View Dashboard
-              </Button>
-            }
-            onDismiss={() => setSubmissionSuccess(null)}
-          />
-        )}
 
         {stepError && (
           <NotificationBanner
             variant="error"
-            title="Submission Attention Required"
+            title="Please check the form"
             message={stepError}
             onDismiss={() => setStepError('')}
             className="bg-[#FEF2F2]"
           />
         )}
 
-        {/* Compact Horizontal Progress Strip */}
-        <div className="wm-card px-4 py-3 space-y-2.5">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2.5">
-              <span className="text-xs font-bold text-[#0F172A]">Form Progress</span>
-              <div className="w-24 sm:w-36 bg-[#E2E8F0] h-1.5 rounded-full overflow-hidden">
-                <div
-                  className="bg-[#234060] h-full transition-all duration-300 rounded-full"
-                  style={{ width: `${progressPercentage}%` }}
-                />
-              </div>
-            </div>
-            <span
-              className={`text-[11px] font-bold px-2.5 py-0.5 rounded-full tabular-nums ${
-                progressPercentage === 100
-                  ? 'bg-[#EEF3F8] text-[#234060] border border-[#234060]/20'
-                  : 'bg-[#F1F5F9] text-[#475569] border border-[#E2E8F0]'
-              }`}
-            >
-              {progressPercentage}% ({completedCount}/4 Steps)
-            </span>
-          </div>
-
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-            {stagesList.map((stage) => {
-              const isDone = stage.isComplete
-              return (
-                <button
-                  key={stage.id}
-                  type="button"
-                  onClick={() => {
-                    document
-                      .getElementById(stage.sectionId)
-                      ?.scrollIntoView({ behavior: 'smooth', block: 'start' })
-                  }}
-                  className={`text-left px-2.5 py-2 rounded-xl border transition-all flex items-center gap-2 min-w-0 ${
-                    isDone
-                      ? 'bg-[#EEF3F8] border-[#234060]/30 text-[#234060]'
-                      : 'bg-[#F8FAFC] border-[#E2E8F0] text-[#475569] hover:bg-white hover:border-[#CBD5E1]'
-                  }`}
-                >
-                  <span
-                    className={`w-5 h-5 rounded-md text-[10px] font-bold flex items-center justify-center shrink-0 tabular-nums ${
-                      isDone ? 'bg-[#234060] text-white' : 'bg-[#E2E8F0] text-[#475569]'
-                    }`}
-                  >
-                    {isDone ? <Check className="w-3 h-3" /> : stage.num}
-                  </span>
-                  <div className="min-w-0">
-                    <span className="text-[11px] font-bold text-[#0F172A] block truncate">
-                      {stage.title}
-                    </span>
-                    <span className="text-[10px] text-[#475569] block truncate">
-                      {stage.subtitle}
-                    </span>
-                  </div>
-                </button>
-              )
-            })}
-          </div>
-        </div>
-
-        {/* Two-Column Workspace: Sections 1-4 on Left, Sticky Summary Receipt on Right */}
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-7 items-start">
-          <div className="lg:col-span-8 space-y-6">
+        <div className="space-y-6">
+          <div className="space-y-6">
             {/* SECTION 1: AUDITORIUM & DATE SELECTION */}
             <section id="section-auditorium" className="wm-card p-5 sm:p-6 space-y-5">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-[#EDF2F7] pb-3.5">
@@ -732,74 +607,33 @@ export default function BookingPage() {
                   </span>
                   <div>
                     <h2 className="text-base sm:text-lg font-bold text-[#0F172A]">
-                      Campus Auditorium &amp; Reservation Date
+                      Hall and date
                     </h2>
                     <p className="text-xs text-[#475569] mt-0.5">
-                      Choose the campus venue and pick your date on the colour-coded availability calendar.
+                      Green is free, yellow is awaiting the Dean, red is booked.
                     </p>
                   </div>
                 </div>
-                <span className="text-xs font-semibold text-[#234060] hidden sm:inline">
-                  {venues.length} Auditoriums Available
-                </span>
+
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                {venues.map((hall) => {
-                  const isSelected = hall.id === selectedHallId
-                  return (
-                    <button
-                      type="button"
-                      key={hall.id}
-                      onClick={() => setSelectedHallId(hall.id)}
-                      className={`text-left group rounded-2xl overflow-hidden bg-white border-2 transition-all ${
-                        isSelected
-                          ? 'border-[#234060] ring-2 ring-[#234060]/15 shadow-sm'
-                          : 'border-[#E2E8F0] hover:border-[#CBD5E1] hover:shadow-xs'
-                      }`}
-                    >
-                      <div className="relative h-36 overflow-hidden bg-[#F1F5F9]">
-                        <img
-                          src={hall.image}
-                          alt={hall.name}
-                          className="w-full h-full object-cover group-hover:scale-105 transition duration-300"
-                        />
-                        <div className="absolute top-2.5 right-2.5 bg-white/95 backdrop-blur-md px-2 py-0.5 rounded-full text-[11px] font-bold text-[#0F172A] border border-[#E2E8F0] shadow-2xs flex items-center gap-1 tabular-nums">
-                          <Users className="w-3 h-3 text-[#234060]" />
-                          <span>{hall.seats} seats</span>
-                        </div>
-                        {isSelected && (
-                          <div className="absolute top-2.5 left-2.5 bg-[#234060] text-white px-2.5 py-0.5 rounded-full text-[10px] font-bold flex items-center gap-1 shadow-xs">
-                            <Check className="w-3 h-3" /> Selected
-                          </div>
-                        )}
-                      </div>
-
-                      <div className="p-3.5 space-y-2.5">
-                        <div>
-                          <h3 className="font-bold text-sm text-[#0F172A] group-hover:text-[#234060] transition-colors">
-                            {hall.name}
-                          </h3>
-                          <p className="text-[11px] text-[#475569] mt-0.5 flex items-center gap-1">
-                            <MapPin className="w-3 h-3 text-[#234060] shrink-0" />
-                            <span>{hall.location}</span>
-                          </p>
-                        </div>
-
-                        <div className="flex flex-wrap gap-1">
-                          {hall.tags.map((tag) => (
-                            <span
-                              key={tag}
-                              className="px-2 py-0.5 rounded-md text-[10px] font-medium text-[#1E293B] bg-[#F7F9FB] border border-[#E2E8F0]"
-                            >
-                              {tag}
-                            </span>
-                          ))}
-                        </div>
-                      </div>
-                    </button>
-                  )
-                })}
+              <div className="max-w-md">
+                <label htmlFor="booking-hall" className="block text-[13px] font-medium text-[#475569] mb-1.5">Auditorium *</label>
+                <select
+                  id="booking-hall"
+                  value={selectedHallId}
+                  onChange={(e) => setSelectedHallId(e.target.value)}
+                  className="w-full h-10.5 rounded-xl border border-[#CBD5E1] bg-white px-3.5 text-sm text-[#0F172A] outline-none focus:border-[#234060] focus:ring-2 focus:ring-[#234060]/15 transition"
+                >
+                  {venues.map((hall) => (
+                    <option key={hall.id} value={hall.id}>
+                      {hall.name} · {hall.seats} seats
+                    </option>
+                  ))}
+                </select>
+                {selectedHall.location && (
+                  <p className="text-xs text-[#64748B] mt-1.5">{selectedHall.location}</p>
+                )}
               </div>
 
               {/* Full month calendar: every day colour-coded by availability for the selected hall */}
@@ -815,23 +649,32 @@ export default function BookingPage() {
 
                 {(() => {
                   const dayStatus = getSlotStatusInfo(selectedHallId, dKey)
+                  // Sessions still free on this day (the day can be red while a morning or afternoon is open)
+                  const freeSessions = activeSessions.filter(
+                    (sess) => sess.id !== 'FULL_DAY' && getSlotStatusInfo(selectedHallId, dKey, sess.id).statusType === 'GREEN'
+                  )
+                  const partlyBooked = dayStatus.statusType === 'RED' && freeSessions.length > 0
+                  const freeNames = freeSessions.map((sess) => sess.name.replace(/ Session$/, '')).join(' and ')
+                  const statusLabel = partlyBooked ? 'Partly booked' : dayStatus.statusType === 'RED' ? 'Fully booked' : dayStatus.statusLabel
                   const tone =
-                    dayStatus.statusType === 'RED'
+                    partlyBooked
+                      ? 'bg-[#FFEDD5] text-[#9A3412] border-[#FDBA74]'
+                      : dayStatus.statusType === 'RED'
                       ? 'bg-[#FEE2E2] text-[#991B1B] border-[#FCA5A5]'
                       : dayStatus.statusType === 'YELLOW'
                       ? 'bg-[#FFEDD5] text-[#9A3412] border-[#FDBA74]'
                       : 'bg-[#DCFCE7] text-[#14532D] border-[#86EFAC]'
                   const hint =
-                    dayStatus.statusType === 'RED'
-                      ? 'A booking is already confirmed on this day. Check the sessions below for any free slot, or pick another date.'
+                    partlyBooked
+                      ? `Some of this day is booked. Still free: ${freeNames}.`
+                      : dayStatus.statusType === 'RED'
+                      ? 'This day is fully booked. Please pick another date.'
                       : dayStatus.statusType === 'YELLOW'
                       ? 'Another request is awaiting approval on this day. You can still check the sessions below.'
                       : 'No bookings yet on this day. Choose a session below.'
                   return (
                     <div className="rounded-2xl border border-[#E2E8F0] bg-[#F7F9FB] p-4 space-y-3">
-                      <div className="text-[11px] font-bold text-[#475569] uppercase tracking-wider">
-                        Selected Date
-                      </div>
+                      <div className="text-[13px] font-medium text-[#475569]">Selected date</div>
                       <div className="text-lg font-bold text-[#0F172A] leading-tight">
                         {selectedDate.toLocaleDateString('en-IN', {
                           weekday: 'long',
@@ -844,7 +687,7 @@ export default function BookingPage() {
                       <span
                         className={`inline-flex items-center px-2.5 py-1 rounded-full border text-xs font-bold ${tone}`}
                       >
-                        {dayStatus.statusLabel}
+                        {statusLabel}
                       </span>
                       <p className="text-xs text-[#475569] leading-relaxed">{hint}</p>
                       {(() => {
@@ -903,10 +746,10 @@ export default function BookingPage() {
                   </span>
                   <div>
                     <h2 className="text-base sm:text-lg font-bold text-[#0F172A]">
-                      Time Slot &amp; Session Duration
+                      Session
                     </h2>
                     <p className="text-xs text-[#475569] mt-0.5">
-                      Choose standard academic sessions (FN / AN / Full Day) or specify custom reservation hours.
+                      Pick a standard session or enter custom hours.
                     </p>
                   </div>
                 </div>
@@ -1022,8 +865,8 @@ export default function BookingPage() {
                   <h3 className="font-bold text-sm text-[#0F172A]">Specify Custom Timing Range</h3>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                     <div>
-                      <label className="block text-[11px] font-bold uppercase tracking-wider text-[#475569] mb-1.5">
-                        START TIME
+                      <label className="block text-[13px] font-medium text-[#475569] mb-1.5">
+                        Start time
                       </label>
                       <select
                         value={customStartTime}
@@ -1038,8 +881,8 @@ export default function BookingPage() {
                       </select>
                     </div>
                     <div>
-                      <label className="block text-[11px] font-bold uppercase tracking-wider text-[#475569] mb-1.5">
-                        END TIME
+                      <label className="block text-[13px] font-medium text-[#475569] mb-1.5">
+                        End time
                       </label>
                       <select
                         value={customEndTime}
@@ -1081,19 +924,16 @@ export default function BookingPage() {
                 </span>
                 <div>
                   <h2 className="text-base sm:text-lg font-bold text-[#0F172A]">
-                    Event &amp; Staff Details
+                    Event details
                   </h2>
-                  <p className="text-xs text-[#475569] mt-0.5">
-                    Provide official event details and faculty coordinator contact information.
-                  </p>
                 </div>
               </div>
 
               <div className="space-y-5">
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div>
-                    <label className="block text-[11px] font-bold text-[#475569] mb-1.5 uppercase tracking-wider">
-                      ORGANIZING DEPARTMENT *
+                    <label className="block text-[13px] font-medium text-[#475569] mb-1.5">
+                      Department
                     </label>
                     {currentUser?.department || !isDepartment ? (
                       // Department comes from the signed-in account and is submitted as-is, so it is not editable
@@ -1121,8 +961,8 @@ export default function BookingPage() {
                   </div>
 
                   <div>
-                    <label className="block text-[11px] font-bold text-[#475569] mb-1.5 uppercase tracking-wider">
-                      BOOKING RAISED BY
+                    <label className="block text-[13px] font-medium text-[#475569] mb-1.5">
+                      Raised by
                     </label>
                     <input
                       type="text"
@@ -1135,29 +975,27 @@ export default function BookingPage() {
                 </div>
 
                 <div>
-                  <label className="block text-[11px] font-bold text-[#475569] mb-1.5 uppercase tracking-wider">
-                    EVENT TITLE / BANNER NAME *
+                  <label className="block text-[13px] font-medium text-[#475569] mb-1.5">
+                    Event name *
                   </label>
                   <input
                     type="text"
                     value={eventName}
                     onChange={(e) => setEventName(e.target.value)}
-                    placeholder="e.g. National Conference on Artificial Intelligence 2026"
                     className="w-full h-10.5 rounded-xl border border-[#CBD5E1] bg-white px-3.5 text-xs sm:text-sm text-[#0F172A] placeholder:text-[#94A3B8] outline-none focus:border-[#234060] focus:ring-2 focus:ring-[#234060]/15 transition"
                   />
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div>
-                    <label className="block text-[11px] font-bold text-[#475569] mb-1.5 uppercase tracking-wider">
-                      {isDepartment ? 'STAFF NAME (RAISING THE BOOKING) *' : 'CONTACT NAME (OPTIONAL)'}
+                    <label className="block text-[13px] font-medium text-[#475569] mb-1.5">
+                      {isDepartment ? 'Staff name (raising the booking) *' : 'Contact name (optional)'}
                     </label>
                     <div className="relative">
                       <input
                         type="text"
                         value={staffName}
                         onChange={(e) => setStaffName(e.target.value)}
-                        placeholder="e.g. Dr. K. Senthil Kumar"
                         className="w-full h-10.5 rounded-xl border border-[#CBD5E1] bg-white px-3.5 pr-10 text-xs sm:text-sm text-[#0F172A] placeholder:text-[#94A3B8] outline-none focus:border-[#234060] focus:ring-2 focus:ring-[#234060]/15 transition"
                       />
                       <User className="w-4 h-4 text-[#94A3B8] absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
@@ -1165,8 +1003,8 @@ export default function BookingPage() {
                   </div>
 
                   <div>
-                    <label className="block text-[11px] font-bold text-[#475569] mb-1.5 uppercase tracking-wider">
-                      {isDepartment ? 'STAFF PHONE NUMBER *' : 'CONTACT PHONE (OPTIONAL)'}
+                    <label className="block text-[13px] font-medium text-[#475569] mb-1.5">
+                      {isDepartment ? 'Staff phone number *' : 'Contact phone (optional)'}
                     </label>
                     <div className="relative">
                       <input
@@ -1174,7 +1012,6 @@ export default function BookingPage() {
                         value={staffPhone}
                         onChange={(e) => setStaffPhone(e.target.value)}
                         maxLength={10}
-                        placeholder="e.g. 9876543210"
                         className="w-full h-10.5 rounded-xl border border-[#CBD5E1] bg-white px-3.5 pr-10 text-xs sm:text-sm text-[#0F172A] placeholder:text-[#94A3B8] font-mono outline-none focus:border-[#234060] focus:ring-2 focus:ring-[#234060]/15 transition"
                       />
                       <Phone className="w-4 h-4 text-[#94A3B8] absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
@@ -1182,32 +1019,15 @@ export default function BookingPage() {
                   </div>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div className="grid grid-cols-1 gap-4">
                   <div>
-                    <label className="block text-[11px] font-bold text-[#475569] mb-1.5 uppercase tracking-wider">
-                      EXPECTED PARTICIPANTS / ATTENDEES
-                    </label>
-                    <div className="relative">
-                      <input
-                        type="number"
-                        value={participantCount}
-                        onChange={(e) => setParticipantCount(e.target.value)}
-                        placeholder={`Max capacity: ${selectedHall.seats}`}
-                        className="w-full h-10.5 rounded-xl border border-[#CBD5E1] bg-white px-3.5 pr-10 text-xs sm:text-sm text-[#0F172A] placeholder:text-[#94A3B8] outline-none focus:border-[#234060] focus:ring-2 focus:ring-[#234060]/15 transition"
-                      />
-                      <Users className="w-4 h-4 text-[#94A3B8] absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                    </div>
-                  </div>
-
-                  <div>
-                    <label className="block text-[11px] font-bold text-[#475569] mb-1.5 uppercase tracking-wider">
-                      EVENT PURPOSE / SYNOPSIS
+                    <label className="block text-[13px] font-medium text-[#475569] mb-1.5">
+                      Purpose (optional)
                     </label>
                     <input
                       type="text"
                       value={eventPurpose}
                       onChange={(e) => setEventPurpose(e.target.value)}
-                      placeholder="e.g. Annual Symposium, Guest Lecture or Workshop"
                       className="w-full h-10.5 rounded-xl border border-[#CBD5E1] bg-white px-3.5 text-xs sm:text-sm text-[#0F172A] placeholder:text-[#94A3B8] outline-none focus:border-[#234060] focus:ring-2 focus:ring-[#234060]/15 transition"
                     />
                   </div>
@@ -1235,7 +1055,7 @@ export default function BookingPage() {
 
               <div className="max-w-lg space-y-3">
                 <div className="flex items-center justify-between">
-                  <label className="text-[11px] font-bold text-[#0F172A] uppercase tracking-wider">
+                  <label className="text-[13px] font-medium text-[#0F172A]">
                     {isDepartment ? 'Signed permission letter *' : 'Permission letter (optional)'}
                   </label>
                   <span className="text-[11px] text-[#475569]">PDF, JPG, PNG (max 5 MB)</span>
@@ -1292,7 +1112,7 @@ export default function BookingPage() {
 
               <div className="max-w-lg space-y-3 pt-2">
                 <div className="flex items-center justify-between">
-                  <label className="text-[11px] font-bold text-[#0F172A] uppercase tracking-wider">
+                  <label className="text-[13px] font-medium text-[#0F172A]">
                     Event poster (optional)
                   </label>
                   <span className="text-[11px] text-[#475569]">JPG, PNG (max 5 MB)</span>
@@ -1343,197 +1163,101 @@ export default function BookingPage() {
                 )}
               </div>
             </section>
+
+            {/* Review and submit */}
+            <div className="wm-card p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <p className="text-sm text-[#475569]">Check your details on the next step before the request goes to the Dean.</p>
+              <Button type="button" variant="primary" size="lg" onClick={() => handleFinalSubmit()} disabled={isSubmitting} className="w-full sm:w-auto">
+                <Eye className="w-4 h-4" />
+                <span>Review booking</span>
+              </Button>
+            </div>
           </div>
 
-          {/* Right Sticky Column: SECTION 5 REVIEW SUMMARY & SUBMIT */}
-          <aside id="section-review" className="lg:col-span-4 lg:sticky lg:top-20">
-            <div className="wm-card overflow-hidden flex flex-col lg:max-h-[calc(100vh-6rem)]">
-              <div className="shrink-0 px-4 py-3 bg-[#234060] text-white flex items-center justify-between gap-3">
-                <div className="flex items-center gap-2.5 min-w-0">
-                  <span className="w-6.5 h-6.5 rounded-lg bg-white/15 border border-white/20 text-white text-xs font-bold flex items-center justify-center shrink-0 tabular-nums">
-                    5
-                  </span>
-                  <div className="min-w-0">
-                    <h2 className="text-sm font-bold text-white truncate">
-                      Booking Summary
-                    </h2>
-                    <p className="text-[11px] text-slate-200 truncate">
-                      {selectedHall.name}
-                    </p>
-                  </div>
-                </div>
-                <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase bg-white/15 text-white border border-white/20 tabular-nums shrink-0">
-                  {progressPercentage}%
-                </span>
-              </div>
-
-              <div className="flex-1 min-h-0 overflow-y-auto p-4 space-y-3">
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 gap-2.5 text-xs">
-                  <div className="p-2.5 rounded-xl bg-[#F7F9FB] border border-[#E2E8F0]">
-                    <span className="text-[10px] font-bold uppercase tracking-wider text-[#475569] block">
-                      Auditorium Venue
-                    </span>
-                    <strong className="text-xs font-bold text-[#0F172A] mt-0.5 block truncate">
-                      {selectedHall.name}
-                    </strong>
-                    <span className="text-[11px] text-[#475569] block truncate">
-                      {selectedHall.location} · {selectedHall.seats} Capacity
-                    </span>
-                  </div>
-
-                  <div className="p-2.5 rounded-xl bg-[#F7F9FB] border border-[#E2E8F0]">
-                    <span className="text-[10px] font-bold uppercase tracking-wider text-[#475569] block">
-                      Scheduled Date &amp; Time
-                    </span>
-                    <strong className="text-xs font-bold text-[#234060] mt-0.5 block tabular-nums">
-                      {dKey}
-                    </strong>
-                    <span className="text-[11px] font-mono text-[#475569] block">
-                      {bookingMode === 'SESSION'
-                        ? activeSessions.find((s) => s.id === selectedSessionId)?.time
-                        : `${customStartTime} – ${customEndTime}`}
-                    </span>
-                  </div>
-                </div>
-
-                <div className="p-2.5 rounded-xl bg-[#F7F9FB] border border-[#E2E8F0] text-xs">
-                  <span className="text-[10px] font-bold uppercase tracking-wider text-[#475569] block">
-                    Event &amp; Staff
-                  </span>
-                  <strong className="text-xs font-bold text-[#0F172A] mt-0.5 block truncate">
-                    {eventName || '— Enter event title'}
-                  </strong>
-                  <span className="text-[11px] text-[#475569] block truncate mt-0.5">
-                    {staffName || (isDepartment ? 'Staff name pending' : 'No contact added')} {staffPhone ? `· ${staffPhone}` : ''}
-                  </span>
-                  <span className="text-[10px] text-[#475569] block mt-0.5 truncate">
-                    Booked by: {requesterLabel}
-                  </span>
-                </div>
-
-                {/* Attachments */}
-                <div className="pt-2 border-t border-[#EDF2F7] space-y-1.5">
-                  <span className="text-[10px] font-bold text-[#475569] uppercase tracking-wider block">
-                    Attachments
-                  </span>
-                  <div
-                    className={`p-2.5 rounded-xl text-[11px] border flex items-center gap-2 ${
-                      letterRawFile
-                        ? 'bg-[#F7F9FB] border-[#E2E8F0] text-[#0F172A]'
-                        : isDepartment
-                        ? 'bg-amber-50 border-amber-200 text-amber-900'
-                        : 'bg-[#F7F9FB] border-dashed border-[#CBD5E1] text-[#475569]'
-                    }`}
-                  >
-                    <FileText className="w-3.5 h-3.5 shrink-0" />
-                    <span className="truncate">
-                      {letterRawFile ? letterRawFile.name : isDepartment ? 'Signed letter required' : 'No letter (optional)'}
-                    </span>
-                  </div>
-                  {posterData?.url ? (
-                    <div className="rounded-xl overflow-hidden border border-[#E2E8F0] bg-[#F7F9FB] max-h-24 flex items-center justify-center">
-                      <img
-                        src={posterData.url}
-                        alt="Attached Poster"
-                        className="object-contain max-h-24 w-full"
-                      />
-                    </div>
-                  ) : (
-                    <div className="p-2.5 text-center bg-[#F7F9FB] rounded-xl text-[11px] text-[#475569] border border-dashed border-[#CBD5E1]">
-                      No poster (optional)
-                    </div>
-                  )}
-                </div>
-              </div>
-
-              {/* Pinned Summary Footer: Always visible at 768px height & above */}
-              <div className="shrink-0 p-4 pt-3 border-t border-[#EDF2F7] bg-white space-y-2.5">
-                {stepError && (
-                  <div
-                    role="alert"
-                    className="rounded-xl border border-red-200 bg-[#FEF2F2] px-3 py-2 text-[11px] text-red-900 flex items-start justify-between gap-2"
-                  >
-                    <div className="flex items-start gap-1.5 min-w-0">
-                      <AlertCircle className="w-3.5 h-3.5 text-red-600 shrink-0 mt-0.5" />
-                      <span className="font-medium leading-snug break-words">{stepError}</span>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => setStepError('')}
-                      aria-label="Dismiss error"
-                      className="text-red-700 hover:text-red-900 shrink-0 p-0.5"
-                    >
-                      <X className="w-3 h-3" />
-                    </button>
-                  </div>
-                )}
-
-                <div className="px-3 py-2 rounded-xl bg-[#EEF3F8]/80 border border-[#234060]/15 text-[11px]">
-                  <p className="font-bold text-[#234060] flex items-center gap-1.5">
-                    <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
-                    <span>Department → Dean → Hall Admin</span>
-                  </p>
-                </div>
-
-                <Button
-                  type="button"
-                  size="lg"
-                  disabled={isSubmitting}
-                  onClick={handleFinalSubmit}
-                  className="w-full"
-                >
-                  {isSubmitting ? (
-                    <span>Submitting to Approval Pipeline...</span>
-                  ) : (
-                    <>
-                      <Send className="w-4 h-4" />
-                      <span>Submit Official Booking</span>
-                    </>
-                  )}
-                </Button>
-              </div>
-            </div>
-          </aside>
         </div>
       </main>
 
-      {/* Mobile Fixed Submission Bar */}
-      <div className="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-white border-t border-[#E2E8F0] shadow-lg">
-        {stepError && (
-          <div className="bg-[#FEF2F2] border-b border-red-200 px-4 py-1.5 flex items-center justify-between gap-2 text-[11px] text-red-900">
-            <span className="flex items-center gap-1.5 font-medium truncate">
-              <AlertCircle className="w-3.5 h-3.5 text-red-600 shrink-0" />
-              <span className="truncate">{stepError}</span>
-            </span>
-            <button
-              type="button"
-              onClick={() => setStepError('')}
-              aria-label="Dismiss mobile error"
-              className="text-red-700 shrink-0 p-0.5"
-            >
-              <X className="w-3 h-3" />
-            </button>
+      {/* Confirmation after the request is sent */}
+      <DialogModal
+        open={Boolean(submissionSuccess)}
+        onClose={() => setSubmissionSuccess(null)}
+        title="Request sent to the Dean"
+        subtitle="You will be notified when the Dean approves or rejects it."
+        icon={CheckCircle2}
+        maxWidth="max-w-md"
+        footer={
+          <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2">
+            <Button variant="outline" onClick={() => { setSubmissionSuccess(null); window.scrollTo({ top: 0, behavior: 'smooth' }) }}>
+              Book another hall
+            </Button>
+            <Button variant="primary" onClick={() => navigate(isDepartment ? '/profile' : '/overview?tab=mine')}>
+              View my requests
+            </Button>
           </div>
+        }
+      >
+        {submissionSuccess && (
+          <dl className="divide-y divide-[#EDF2F7] rounded-xl border border-[#E2E8F0] px-4 text-sm">
+            {[
+              ['Request', submissionSuccess.reqId],
+              ['Event', submissionSuccess.eventName],
+              ['Hall', submissionSuccess.hall],
+              ['Date', submissionSuccess.date],
+              ['Session', submissionSuccess.session],
+              ['Status', 'Awaiting the Dean'],
+            ]
+              .filter(([, v]) => v)
+              .map(([label, value]) => (
+                <div key={label} className="grid grid-cols-[90px_1fr] gap-3 py-2.5">
+                  <dt className="text-[#64748B]">{label}</dt>
+                  <dd className="text-[#0F172A] font-medium break-words">{value}</dd>
+                </div>
+              ))}
+          </dl>
         )}
-        <div className="px-4 py-2.5 flex items-center justify-between gap-3">
-          <div className="min-w-0">
-            <p className="text-xs font-bold text-[#0F172A] truncate">{selectedHall.name}</p>
-            <p className="text-[11px] text-[#475569] tabular-nums">
-              {dKey} · {progressPercentage}% complete
-            </p>
+      </DialogModal>
+
+      {/* Review step: preview of everything before the request is sent */}
+      <DialogModal
+        open={reviewOpen}
+        onClose={() => setReviewOpen(false)}
+        title="Review your booking"
+        subtitle="Check the details. Edit if anything is wrong, or confirm to send it to the Dean."
+        icon={Eye}
+        maxWidth="max-w-lg"
+        footer={
+          <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2">
+            <Button variant="outline" onClick={() => setReviewOpen(false)} disabled={isSubmitting}>
+              Edit
+            </Button>
+            <Button variant="primary" onClick={() => handleFinalSubmit(null, { confirmed: true })} disabled={isSubmitting}>
+              <Send className="w-4 h-4" />
+              <span>{isSubmitting ? 'Sending…' : 'Confirm booking'}</span>
+            </Button>
           </div>
-          <Button
-            type="button"
-            size="sm"
-            disabled={isSubmitting}
-            onClick={handleFinalSubmit}
-            className="shrink-0"
-          >
-            <Send className="w-3.5 h-3.5" />
-            <span>{isSubmitting ? 'Submitting...' : 'Submit Booking'}</span>
-          </Button>
-        </div>
-      </div>
+        }
+      >
+        <dl className="divide-y divide-[#EDF2F7] rounded-xl border border-[#E2E8F0] px-4 text-sm">
+          {[
+            ['Hall', `${selectedHall.name} · ${selectedHall.seats} seats`],
+            ['Date', selectedDate.toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })],
+            ['Session', reviewDetails ? `${reviewDetails.period} (${reviewDetails.startTime} – ${reviewDetails.endTime})` : ''],
+            ['Department', requesterLabel],
+            ['Event', eventName.trim()],
+            ['Purpose', eventPurpose.trim()],
+            ['Staff', [staffName.trim(), staffPhone.trim()].filter(Boolean).join(' · ')],
+            ['Signed letter', letterRawFile ? letterRawFile.name : isDepartment ? 'Missing' : 'Not attached'],
+            ['Poster', posterRawFile ? posterRawFile.name : 'Not attached'],
+          ]
+            .filter(([, v]) => v)
+            .map(([label, value]) => (
+              <div key={label} className="grid grid-cols-[110px_1fr] gap-3 py-2.5">
+                <dt className="text-[#64748B]">{label}</dt>
+                <dd className="text-[#0F172A] font-medium break-words">{value}</dd>
+              </div>
+            ))}
+        </dl>
+      </DialogModal>
 
       {/* Occupied / Pending Slot Modal */}
       <DialogModal

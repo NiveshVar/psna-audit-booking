@@ -85,6 +85,8 @@ function createCorsOptions() {
     credentials: true,
     methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
     allowedHeaders: ['Content-Type', 'Authorization'],
+    // Lets the browser read the renewed session token sent by verifyToken
+    exposedHeaders: ['X-Refreshed-Token'],
   };
 }
 

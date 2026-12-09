@@ -39,7 +39,7 @@ export default function ForgotPasswordModal({ open, onClose, defaultEmail = '' }
 
     const cleanEmail = email.trim().toLowerCase()
     if (!cleanEmail || !cleanEmail.includes('@')) {
-      setErrorMsg('Please enter a valid institutional email address.')
+      setErrorMsg('Please enter a valid email address.')
       return
     }
 
@@ -101,7 +101,7 @@ export default function ForgotPasswordModal({ open, onClose, defaultEmail = '' }
       open={Boolean(open)}
       onClose={onClose}
       title="Reset Account Password"
-      subtitle="Verify your institutional email with a 6-digit security code"
+      subtitle="We will email you a 6-digit code"
       icon={KeyRound}
       maxWidth="max-w-md"
       footer={
@@ -130,7 +130,6 @@ export default function ForgotPasswordModal({ open, onClose, defaultEmail = '' }
             type="email"
             value={email}
             onChange={(e) => setEmail(e.target.value)}
-            placeholder="e.g. hod.it@college.edu"
             autoComplete="email"
           />
           <Button
@@ -151,7 +150,6 @@ export default function ForgotPasswordModal({ open, onClose, defaultEmail = '' }
             icon={KeyRound}
             value={otp}
             onChange={(e) => setOtp(e.target.value.replace(/\D/g, '').slice(0, 6))}
-            placeholder="Enter 6-digit OTP"
             autoComplete="one-time-code"
           />
 
@@ -161,7 +159,6 @@ export default function ForgotPasswordModal({ open, onClose, defaultEmail = '' }
             onChange={(e) => setNewPassword(e.target.value)}
             showPassword={showNewPassword}
             onToggleShow={() => setShowNewPassword(!showNewPassword)}
-            placeholder="Enter strong new password"
             icon={Lock}
           />
 
@@ -171,7 +168,6 @@ export default function ForgotPasswordModal({ open, onClose, defaultEmail = '' }
             onChange={(e) => setConfirmPassword(e.target.value)}
             showPassword={showNewPassword}
             onToggleShow={() => setShowNewPassword(!showNewPassword)}
-            placeholder="Re-enter new password"
             icon={Lock}
           />
 

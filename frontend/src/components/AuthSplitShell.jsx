@@ -40,7 +40,6 @@ export function AuthTextField({
   type = 'text',
   value,
   onChange,
-  placeholder,
   autoComplete = 'username',
   readOnly = false,
   disabled = false,
@@ -58,7 +57,6 @@ export function AuthTextField({
         type={type}
         value={value}
         onChange={onChange}
-        placeholder={placeholder}
         autoComplete={autoComplete}
         readOnly={readOnly}
         disabled={disabled}
@@ -79,7 +77,6 @@ export function AuthPasswordField({
   onChange,
   showPassword,
   onToggleShow,
-  placeholder = '',
   autoComplete = 'current-password',
   id,
   rightLabel,
@@ -99,7 +96,6 @@ export function AuthPasswordField({
           type={showPassword ? 'text' : 'password'}
           value={value}
           onChange={onChange}
-          placeholder={placeholder}
           autoComplete={autoComplete}
           className={`${AUTH_INPUT_CLASS} pr-11`}
         />
@@ -131,10 +127,22 @@ export function AuthSubmitButton({ isLoading, loadingText = 'Signing in…', lab
 
 export default function AuthSplitShell({ title = 'Sign in', description, children, footer }) {
   return (
-    <div className="min-h-screen w-full bg-[#F4F6F9] flex flex-col">
-      <main className="flex-1 flex items-center justify-center px-4 py-10 sm:py-14">
+    <div className="relative min-h-screen w-full flex flex-col bg-[#182D44]">
+      {/* Campus photo, heavily blurred and tinted so it sets the scene without competing with the form */}
+      <div
+        aria-hidden="true"
+        className="fixed inset-0 bg-cover bg-center scale-110 blur-[6px]"
+        style={{ backgroundImage: "url('/college-campus.jpg')" }}
+      />
+      <div
+        aria-hidden="true"
+        className="fixed inset-0"
+        style={{ background: 'linear-gradient(160deg, rgba(15, 30, 48, 0.78) 0%, rgba(24, 45, 68, 0.70) 50%, rgba(15, 30, 48, 0.82) 100%)' }}
+      />
+
+      <main className="relative z-10 flex-1 flex items-center justify-center px-4 py-10 sm:py-14">
         <div className="w-full max-w-[420px]">
-          <div className="bg-white border border-[#E2E8F0] rounded-2xl shadow-[0_1px_3px_rgba(15,23,42,0.06)] px-6 py-8 sm:px-10 sm:py-10">
+          <div className="bg-white rounded-2xl shadow-[0_24px_60px_-20px_rgba(0,0,0,0.55)] px-6 py-8 sm:px-10 sm:py-10">
             <div className="flex flex-col items-center text-center mb-7">
               <img src="/psna-logo.png" alt="PSNA College" className="w-14 h-14 object-contain" />
               <p className="mt-3 text-[13px] font-medium text-[#475569]">
@@ -148,7 +156,7 @@ export default function AuthSplitShell({ title = 'Sign in', description, childre
           {footer && <div className="mt-5 text-center">{footer}</div>}
         </div>
       </main>
-      <footer className="pb-6 text-center text-xs text-[#94A3B8]">
+      <footer className="relative z-10 pb-6 text-center text-xs text-white/70">
         © {new Date().getFullYear()} PSNA College of Engineering and Technology
       </footer>
     </div>

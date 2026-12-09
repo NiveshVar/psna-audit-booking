@@ -524,7 +524,7 @@ function buildBookingDetailsTable(booking, statusText) {
     ['Event', booking.event_name],
     ['Date', formatDate(booking.event_date)],
     ['Time', `${booking.start_time} - ${booking.end_time}${booking.period_slot ? ` (${booking.period_slot})` : ''}`],
-    ['Participants', booking.participant_count || 'N/A'],
+    ['Participants', booking.participant_count || null],
     ['Staff', booking.booking_staff_name ? `${booking.booking_staff_name}${booking.booking_staff_phone ? ` (${booking.booking_staff_phone})` : ''}` : null],
     ['Status', statusText],
   ].filter(([, v]) => v !== null && v !== undefined && v !== '');

@@ -272,7 +272,6 @@ export default function ReportsPanel({ audience = 'admin', canForward, refreshKe
             rows={3}
             value={note}
             onChange={(e) => setNote(e.target.value)}
-            placeholder={action === 'cancel' ? 'e.g. The department informed us in advance' : 'e.g. Verified with the department'}
             className="w-full rounded-lg border border-[#CBD5E1] px-3 py-2 text-sm outline-none focus:border-[#234060] focus:ring-2 focus:ring-[#234060]/15"
           />
         </div>

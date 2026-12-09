@@ -89,7 +89,7 @@ CREATE TABLE bookings (
     end_time TIME NOT NULL,
     duration_hours NUMERIC(4,2) NOT NULL,
     period_slot VARCHAR(100) NOT NULL,
-    participant_count INT NOT NULL,
+    participant_count INT,
     poster_url VARCHAR(255),
     poster_data BYTEA,
     poster_mimetype VARCHAR(100),

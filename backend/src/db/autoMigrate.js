@@ -6,6 +6,40 @@ const { formatDepartmentHodLabel } = require('../utils/hodLabel');
 /**
  * Automatically migrate and verify database schema on backend startup
  */
+/**
+ * Move auditorium photos that still live as files (frontend/public/*.jpg or backend/uploads/*) into
+ * auditoriums.image_data. Runs on every start; halls already stored in the database are skipped.
+ */
+async function migrateAuditoriumImagesToDb() {
+  const MIME = { '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.png': 'image/png', '.webp': 'image/webp', '.gif': 'image/gif' };
+  const rows = (await pool.query(
+    "SELECT id, name, image_url FROM auditoriums WHERE image_data IS NULL AND image_url IS NOT NULL AND image_url <> ''"
+  )).rows;
+  for (const aud of rows) {
+    const url = String(aud.image_url);
+    if (url.startsWith('/api/')) continue;
+    const file = path.basename(url.split('?')[0]);
+    const candidates = url.startsWith('/uploads/')
+      ? [path.join(__dirname, '../../uploads', file)]
+      : [
+          path.join(__dirname, '../../../frontend/public', file),
+          path.join(__dirname, '../../../frontend/dist', file),
+        ];
+    const found = candidates.find((p) => fs.existsSync(p));
+    if (!found) {
+      console.warn(`⚠️ Auditorium image for "${aud.name}" not found on disk (${url}); upload a new one in Administration.`);
+      continue;
+    }
+    const data = fs.readFileSync(found);
+    const mime = MIME[path.extname(found).toLowerCase()] || 'image/jpeg';
+    await pool.query(
+      'UPDATE auditoriums SET image_data = $1, image_mimetype = $2, image_url = $3 WHERE id = $4',
+      [data, mime, `/api/auditoriums/${aud.id}/image?v=${Date.now()}`, aud.id]
+    );
+    console.log(`✅ Stored the image for "${aud.name}" in the database.`);
+  }
+}
+
 async function autoMigrate() {
   try {
     console.log('🔄 Checking database schema & running auto-migrations...');
@@ -184,7 +218,7 @@ async function autoMigrate() {
         end_time TIME NOT NULL,
         duration_hours NUMERIC(4,2) NOT NULL,
         period_slot VARCHAR(100) NOT NULL,
-        participant_count INT NOT NULL,
+        participant_count INT,
         poster_url VARCHAR(255),
         required_arrangements JSONB DEFAULT '[]'::jsonb,
         additional_requirements TEXT,
@@ -399,6 +433,11 @@ async function autoMigrate() {
       ALTER TABLE event_reports ADD COLUMN IF NOT EXISTS cancelled_by INT REFERENCES users(id);
       ALTER TABLE event_reports ADD COLUMN IF NOT EXISTS cancelled_at TIMESTAMP WITH TIME ZONE;
       ALTER TABLE event_reports ADD COLUMN IF NOT EXISTS cancel_reason TEXT;
+      -- Auditorium photos are stored in the database (served by GET /api/auditoriums/:id/image)
+      ALTER TABLE auditoriums ADD COLUMN IF NOT EXISTS image_data BYTEA;
+      ALTER TABLE auditoriums ADD COLUMN IF NOT EXISTS image_mimetype VARCHAR(100);
+      -- Expected participants is no longer asked for on the booking form
+      ALTER TABLE bookings ALTER COLUMN participant_count DROP NOT NULL;
     `);
 
     // Requests caught mid-way in the retired Principal step now wait for the Dean,
@@ -412,6 +451,8 @@ async function autoMigrate() {
     if (movedToDean.rowCount || movedToConfirmed.rowCount) {
       console.log(`✅ Approval flow v2: ${movedToDean.rowCount} request(s) moved to Dean, ${movedToConfirmed.rowCount} confirmed.`);
     }
+
+    await migrateAuditoriumImagesToDb();
 
     console.log('✅ Database auto-migration completed successfully.');
     return true;

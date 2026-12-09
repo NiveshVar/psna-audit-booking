@@ -325,7 +325,6 @@ export default function DeanDashboard() {
 
         {/* Slim Executive Workspace Header */}
         <PageHeader
-          eyebrow="Dean"
           title="Booking Approvals"
           description="Approve or reject auditorium requests. Approving confirms the booking."
           actions={
@@ -390,7 +389,7 @@ export default function DeanDashboard() {
                 <Search className="w-3.5 h-3.5 text-[#64748B] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                 <input
                   type="text"
-                  placeholder="Search event or department…"
+                  aria-label="Search event or department"
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
                   className="h-9.5 w-full rounded-xl border border-[#DCE3EC] bg-white pl-9 pr-3.5 text-xs text-[#0F172A] placeholder:text-[#94A3B8] outline-none focus:border-[#234060] focus:ring-2 focus:ring-[#234060]/12 transition-all"
@@ -501,7 +500,7 @@ export default function DeanDashboard() {
           <div className="space-y-4">
             <div>
               <h2 className="text-base sm:text-lg font-bold text-[#0F172A] tracking-tight">
-                Master Institutional Request Registry
+                All bookings
               </h2>
               <p className="text-xs text-[#475569]">
                 Complete read-only overview of all auditorium booking records across all stages.

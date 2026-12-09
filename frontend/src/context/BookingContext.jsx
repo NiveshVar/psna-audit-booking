@@ -131,7 +131,7 @@ export function normalizeBackendBooking(b) {
     endTime: b.end_time || null,
     period: period,
     periodName: periodName,
-    expectedParticipants: b.participant_count || 200,
+    expectedParticipants: b.participant_count || null,
     purpose: b.event_purpose || b.event_description || 'Academic Presentation & Event',
     posterUrl: b.poster_url || null,
     posterName: b.poster_name || (b.poster_url ? 'Event Poster' : ''),
@@ -733,7 +733,7 @@ export function BookingProvider({ children }) {
     payload.append('start_time', startTime24)
     payload.append('end_time', endTime24)
     payload.append('period_slot', periodSlot)
-    payload.append('participant_count', Number(data.expectedParticipants) || 1)
+    if (Number(data.expectedParticipants) > 0) payload.append('participant_count', Number(data.expectedParticipants))
     if (staffNameVal) payload.append('booking_staff_name', staffNameVal)
     if (staffPhoneVal) payload.append('booking_staff_phone', staffPhoneVal)
     if (data.additionalRequirements) payload.append('additional_requirements', data.additionalRequirements)

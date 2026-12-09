@@ -241,7 +241,6 @@ export default function OversightDashboard() {
 
       <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-6 sm:pt-8 space-y-6">
         <PageHeader
-          eyebrow={roleLabel}
           title="Auditorium Bookings"
           description="All bookings across departments, with counts and filters."
           actions={
@@ -297,9 +296,9 @@ export default function OversightDashboard() {
                 <Search className="w-4 h-4 text-[#94A3B8] absolute left-3 top-1/2 -translate-y-1/2" />
                 <input
                   type="search"
+                  aria-label="Search event, department or staff"
                   value={filters.search}
                   onChange={(e) => setFilter('search', e.target.value)}
-                  placeholder="Search event, department, staff…"
                   className={`${selectClass} w-full pl-9`}
                 />
               </div>

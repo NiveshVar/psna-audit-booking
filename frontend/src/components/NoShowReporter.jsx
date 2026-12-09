@@ -120,7 +120,6 @@ export default function NoShowReporter({ requests = [], onReported }) {
             rows={3}
             value={remarks}
             onChange={(e) => setRemarks(e.target.value)}
-            placeholder="e.g. Hall and technicians were ready; nobody arrived"
             className="w-full rounded-lg border border-[#CBD5E1] px-3 py-2 text-sm outline-none focus:border-[#234060] focus:ring-2 focus:ring-[#234060]/15"
           />
         </div>

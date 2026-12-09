@@ -29,32 +29,17 @@ const uploadPoster = multer({
   fileFilter: posterFileFilter,
 });
 
-const auditoriumStorage = multer.diskStorage({
-  destination: (req, file, cb) => {
-    cb(null, uploadsDir);
-  },
-  filename: (req, file, cb) => {
-    const uniqueSuffix = Date.now() + '-' + Math.round(Math.random() * 1e9);
-    const ext = path.extname(file.originalname);
-    const audId = req.params?.id ? `aud-${req.params.id}` : 'auditorium';
-    cb(null, `${audId}-${uniqueSuffix}${ext}`);
-  },
-});
-
 const imageOnlyFilter = (req, file, cb) => {
-  const allowedTypes = /jpeg|jpg|png|gif|webp/;
+  const allowedTypes = /jpeg|jpg|png|webp/;
   const extName = allowedTypes.test(path.extname(file.originalname).toLowerCase());
-  const mimeType = allowedTypes.test(file.mimetype);
-
-  if (extName && mimeType) {
-    return cb(null, true);
-  } else {
-    cb(new Error('Only image files (jpg, jpeg, png, gif, webp) are allowed for auditoriums!'));
-  }
+  const mimeType = allowedTypes.test(String(file.mimetype || '').toLowerCase());
+  if (extName && mimeType) return cb(null, true);
+  return cb(new Error('Auditorium image must be a JPG, PNG or WEBP file.'));
 };
 
+// Auditorium photos are kept in memory and stored in PostgreSQL (auditoriums.image_data), never on disk
 const uploadAuditoriumImage = multer({
-  storage: auditoriumStorage,
+  storage: multer.memoryStorage(),
   limits: { fileSize: 5 * 1024 * 1024 }, // 5MB limit
   fileFilter: imageOnlyFilter,
 });

@@ -61,35 +61,32 @@ const normDept = (s) => String(s || '').toLowerCase().replace(/&/g, 'and').repla
 const slug = (s) => String(s || 'all').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'all'
 
 const BOOKING_COLUMNS = [
-  { key: 'booking_ref', label: 'Ref', width: 22 },
-  { key: 'date', label: 'Date', width: 14, preview: true },
-  { key: 'time', label: 'Time', width: 20, preview: true },
-  { key: 'auditorium_name', label: 'Hall', width: 22, preview: true },
-  { key: 'department', label: 'Department', width: 30, preview: true },
-  { key: 'event_name', label: 'Event', width: 34, preview: true },
-  { key: 'participant_count', label: 'Participants', width: 12 },
-  { key: 'staff', label: 'Staff', width: 24, preview: true },
-  { key: 'booking_staff_phone', label: 'Staff phone', width: 14 },
-  { key: 'status', label: 'Status', width: 16, preview: true },
-  { key: 'requested_on', label: 'Requested on', width: 14 },
-  { key: 'dean_decided_on', label: 'Dean decided on', width: 15 },
-  { key: 'technicians', label: 'Technicians', width: 26, preview: true },
-  { key: 'rejection_reason', label: 'Rejection reason', width: 30 },
+  { key: 'date', label: 'Date', width: 14 },
+  { key: 'time', label: 'Session', width: 20 },
+  { key: 'auditorium_name', label: 'Hall', width: 22 },
+  { key: 'department', label: 'Department', width: 30 },
+  { key: 'event_name', label: 'Event', width: 34 },
+  { key: 'staff', label: 'Staff', width: 28 },
+  { key: 'status', label: 'Status', width: 16 },
+  { key: 'technicians', label: 'Technicians', width: 24 },
 ]
+// Shown only when at least one row has a value
+const BOOKING_OPTIONAL = [{ key: 'rejection_reason', label: 'Remarks', width: 30 }]
 
 const REPORT_COLUMNS = [
-  { key: 'event_date', label: 'Event date', width: 14, preview: true },
-  { key: 'auditorium_name', label: 'Hall', width: 22, preview: true },
-  { key: 'department', label: 'Department', width: 30, preview: true },
-  { key: 'event_name', label: 'Event', width: 32, preview: true },
-  { key: 'booking_ref', label: 'Ref', width: 22 },
-  { key: 'staff', label: 'Booking staff', width: 24 },
-  { key: 'reporter', label: 'Reported by', width: 26, preview: true },
-  { key: 'reported_on', label: 'Reported on', width: 14, preview: true },
-  { key: 'remarks', label: 'Note', width: 36, preview: true },
-  { key: 'status', label: 'Status', width: 14, preview: true },
-  { key: 'dean_remarks', label: "Dean's note", width: 30 },
-  { key: 'forwarded_on', label: 'Forwarded on', width: 14 },
+  { key: 'event_date', label: 'Event date', width: 14 },
+  { key: 'auditorium_name', label: 'Hall', width: 22 },
+  { key: 'department', label: 'Department', width: 30 },
+  { key: 'event_name', label: 'Event', width: 32 },
+  { key: 'reporter', label: 'Reported by', width: 26 },
+  { key: 'remarks', label: 'Note', width: 36 },
+  { key: 'status', label: 'Status', width: 16 },
+]
+const REPORT_OPTIONAL = [{ key: 'dean_remarks', label: "Dean's note", width: 30 }]
+
+const withOptional = (base, optional, rows) => [
+  ...base,
+  ...optional.filter((c) => rows.some((r) => String(r[c.key] || '').trim())),
 ]
 
 function PeriodFields({ value, onChange }) {
@@ -118,13 +115,12 @@ function PeriodFields({ value, onChange }) {
 }
 
 function PreviewTable({ columns, rows, loading, error, emptyText }) {
-  const shown = columns.filter((c) => c.preview)
+  const shown = columns
   if (error) return <NotificationBanner variant="error" title="Could not load the preview" message={error} />
   return (
     <div className="space-y-2">
       <div className="flex items-center justify-between text-xs text-[#64748B]">
         <span>{loading ? 'Loading preview…' : `${rows.length} record${rows.length === 1 ? '' : 's'}`}</span>
-        <span>Preview shows the main columns; the files include every column.</span>
       </div>
       <TableContainer className={`max-h-[460px] overflow-y-auto ${loading ? 'opacity-60' : ''}`}>
         <Table>
@@ -186,9 +182,13 @@ function useFileActions(buildFile, setBanner) {
     setBanner(null)
     try {
       const file = buildFile()
+      const previewBlocked = format === 'preview' && !previewWindow
       if (format === 'xlsx') await downloadTableXlsx(file)
-      else await downloadTablePdf({ ...file, previewWindow })
-      if (format !== 'preview') {
+      // If the browser blocked the preview tab, fall back to downloading the PDF so the click still does something
+      else await downloadTablePdf({ ...file, previewWindow: previewBlocked ? null : previewWindow })
+      if (previewBlocked) {
+        setBanner({ variant: 'success', title: 'PDF downloaded', message: 'Your browser blocked the preview tab, so the PDF was downloaded instead.' })
+      } else if (format !== 'preview') {
         setBanner({ variant: 'success', title: 'Download ready', message: `${file.rows.length} record(s) exported.` })
       }
     } catch (err) {
@@ -229,7 +229,7 @@ function HistoryView({ role, currentUser, halls, departmentOptions, setBanner })
             ...b,
             date: prettyDate(b.event_date),
             time: b.start_time && b.end_time ? `${formatTime12h(b.start_time)} – ${formatTime12h(b.end_time)}` : b.period_slot,
-            staff: b.booking_staff_name || '',
+            staff: [b.booking_staff_name, b.booking_staff_phone].filter(Boolean).join(' · '),
             status: getUnifiedStatusMeta(b.status).label,
             requested_on: prettyDate(b.requested_on),
             dean_decided_on: prettyDate(b.dean_decided_on),
@@ -245,17 +245,18 @@ function HistoryView({ role, currentUser, halls, departmentOptions, setBanner })
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [filters, isDepartment, reloadKey])
 
+  const bookingColumns = withOptional(BOOKING_COLUMNS, BOOKING_OPTIONAL, rows)
   const scope = isDepartment ? currentUser?.department : filters.department === 'ALL' ? 'All departments' : filters.department
   const hallName = filters.hall === 'ALL' ? 'All halls' : halls.find((h) => String(h.id) === String(filters.hall))?.name || filters.hall
   const buildFile = () => ({
     title: 'Booking History',
-    details: [
-      `Department: ${scope}`,
-      `Period: ${rangeLabel(range)}`,
-      `Hall: ${hallName}   ·   Status: ${STATUSES.find((s) => s.value === filters.status)?.label}`,
-      `Records: ${rows.length}`,
+    filters: [
+      ['Department', scope],
+      ['Period', rangeLabel(range)],
+      ['Hall', hallName],
+      ['Status', STATUSES.find((s) => s.value === filters.status)?.label],
     ],
-    columns: BOOKING_COLUMNS,
+    columns: bookingColumns,
     rows,
     fileName: `booking-history-${slug(scope)}-${range.from || 'start'}-to-${range.to || 'today'}`,
     sheetName: 'Booking History',
@@ -306,7 +307,7 @@ function HistoryView({ role, currentUser, halls, departmentOptions, setBanner })
           )}
         </div>
       </div>
-      <PreviewTable columns={BOOKING_COLUMNS} rows={rows} loading={loading} error={error} emptyText="No bookings for these filters." />
+      <PreviewTable columns={bookingColumns} rows={rows} loading={loading} error={error} emptyText="No bookings for these filters." />
       <ActionButtons disabled={loading} busy={busy} onPreview={() => run('preview')} onPdf={() => run('pdf')} onExcel={() => run('xlsx')} />
     </Card>
   )
@@ -355,15 +356,16 @@ function ReportsView({ role, halls, departmentOptions, setBanner }) {
     [all, range.from, range.to, filters.department, filters.status, selectedHall]
   )
 
+  const reportColumns = withOptional(REPORT_COLUMNS, REPORT_OPTIONAL, rows)
   const buildFile = () => ({
     title: 'No-show Reports',
-    details: [
-      oversight ? 'Reports forwarded by the Dean' : 'All reports',
-      `Period (event date): ${rangeLabel(range)}`,
-      `Department: ${filters.department === 'ALL' ? 'All departments' : filters.department}   ·   Hall: ${selectedHall || 'All halls'}`,
-      `Records: ${rows.length}`,
+    filters: [
+      ['Showing', oversight ? 'Forwarded by the Dean' : 'All reports'],
+      ['Period (event date)', rangeLabel(range)],
+      ['Department', filters.department === 'ALL' ? 'All departments' : filters.department],
+      ['Hall', selectedHall || 'All halls'],
     ],
-    columns: REPORT_COLUMNS,
+    columns: reportColumns,
     rows,
     fileName: `no-show-reports-${range.from || 'start'}-to-${range.to || 'today'}`,
     sheetName: 'No-show Reports',
@@ -413,7 +415,7 @@ function ReportsView({ role, halls, departmentOptions, setBanner }) {
           </div>
         )}
       </div>
-      <PreviewTable columns={REPORT_COLUMNS} rows={rows} loading={loading} error={error} emptyText="No reports for these filters." />
+      <PreviewTable columns={reportColumns} rows={rows} loading={loading} error={error} emptyText="No reports for these filters." />
       <ActionButtons disabled={loading} busy={busy} onPreview={() => run('preview')} onPdf={() => run('pdf')} onExcel={() => run('xlsx')} />
     </Card>
   )

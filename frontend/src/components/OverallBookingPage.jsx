@@ -18,7 +18,6 @@ import {
   RefreshCw,
   LayoutGrid,
   Table as TableIcon,
-  Eye,
   Calendar,
   FileText,
   X,
@@ -454,10 +453,8 @@ export default function OverallBookingPage() {
       <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-6 sm:pt-8 space-y-6">
         {/* Page Header */}
         <PageHeader
-          eyebrow="Campus-Wide Overview"
-          eyebrowIcon={Eye}
-          title="Overall Booking Registry"
-          description="Live read-only schedule of auditorium reservations across all academic departments."
+          title="All bookings"
+          description="Every auditorium booking across departments."
           actions={
             <div className="flex flex-wrap items-center gap-2.5">
               <Button
@@ -495,20 +492,19 @@ export default function OverallBookingPage() {
 
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5 text-xs">
             <div>
-              <label className="block text-[10px] font-bold text-[#475569] uppercase tracking-wider mb-1.5">
+              <label className="block text-[13px] font-medium text-[#475569] mb-1.5">
                 Booking Raised By
               </label>
               <input
                 type="text"
                 value={searchHod}
                 onChange={(e) => setSearchHod(e.target.value)}
-                placeholder="Search Department of IT, CSE..."
                 className="w-full h-9.5 px-3 rounded-xl border border-[#DCE3EC] bg-white text-[#0F172A] placeholder:text-[#94A3B8] focus:outline-none focus:border-[#234060] focus:ring-2 focus:ring-[#234060]/12 transition-all"
               />
             </div>
 
             <div>
-              <label className="block text-[10px] font-bold text-[#475569] uppercase tracking-wider mb-1.5">
+              <label className="block text-[13px] font-medium text-[#475569] mb-1.5">
                 Department
               </label>
               <select
@@ -526,20 +522,19 @@ export default function OverallBookingPage() {
             </div>
 
             <div>
-              <label className="block text-[10px] font-bold text-[#475569] uppercase tracking-wider mb-1.5">
+              <label className="block text-[13px] font-medium text-[#475569] mb-1.5">
                 Event Name
               </label>
               <input
                 type="text"
                 value={searchEvent}
                 onChange={(e) => setSearchEvent(e.target.value)}
-                placeholder="Search event title..."
                 className="w-full h-9.5 px-3 rounded-xl border border-[#DCE3EC] bg-white text-[#0F172A] placeholder:text-[#94A3B8] focus:outline-none focus:border-[#234060] focus:ring-2 focus:ring-[#234060]/12 transition-all"
               />
             </div>
 
             <div>
-              <label className="block text-[10px] font-bold text-[#475569] uppercase tracking-wider mb-1.5">
+              <label className="block text-[13px] font-medium text-[#475569] mb-1.5">
                 Auditorium / Hall
               </label>
               <select
@@ -561,14 +556,13 @@ export default function OverallBookingPage() {
                 label="Event Date"
                 value={filterDate}
                 onChange={(dateStr) => setFilterDate(dateStr)}
-                placeholder="Filter by date..."
                 showPresets={true}
                 showFooter={true}
               />
             </div>
 
             <div>
-              <label className="block text-[10px] font-bold text-[#475569] uppercase tracking-wider mb-1.5">
+              <label className="block text-[13px] font-medium text-[#475569] mb-1.5">
                 Booking Status
               </label>
               <select

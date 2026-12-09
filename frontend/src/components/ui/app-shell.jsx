@@ -290,8 +290,6 @@ export function PortalHeader({
  * Clean Page Header Banner with consistent institutional hierarchy.
  */
 export function PageHeader({
-  eyebrow,
-  eyebrowIcon: EyebrowIcon,
   title,
   description,
   actions,
@@ -307,12 +305,6 @@ export function PageHeader({
     >
       <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
         <div className="min-w-0 space-y-1.5">
-          {eyebrow && (
-            <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#EEF3F8] text-[#234060] border border-[#234060]/15 text-[11px] font-bold uppercase tracking-wider">
-              {EyebrowIcon && <EyebrowIcon className="w-3.5 h-3.5 shrink-0" />}
-              <span>{eyebrow}</span>
-            </div>
-          )}
           <h1 className="text-xl sm:text-2xl font-bold text-[#0F172A] tracking-tight">
             {title}
           </h1>

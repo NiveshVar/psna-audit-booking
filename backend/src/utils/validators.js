@@ -42,7 +42,8 @@ function validateBookingSubmission(data, { requireStaff = true } = {}) {
     errors.push('Period / slot information is required.');
   }
 
-  if (data.participant_count === undefined || data.participant_count === null || parseInt(data.participant_count, 10) <= 0) {
+  const hasCount = data.participant_count !== undefined && data.participant_count !== null && String(data.participant_count).trim() !== '';
+  if (hasCount && !(parseInt(data.participant_count, 10) > 0)) {
     errors.push('Participant count must be a positive integer.');
   }
 

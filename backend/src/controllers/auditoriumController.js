@@ -60,7 +60,7 @@ const createAuditorium = async (req, res) => {
     const result = await pool.query(
       `INSERT INTO auditoriums (name, location, capacity, facilities, image_url)
        VALUES ($1, $2, $3, $4, $5)
-       RETURNING *`,
+       RETURNING id, name, location, capacity, facilities, image_url, is_active, created_at`,
       [name.trim(), location || '', parseInt(capacity, 10), facilitiesJson, image_url || null]
     );
 
@@ -110,7 +110,7 @@ const updateAuditorium = async (req, res) => {
       `UPDATE auditoriums 
        SET name = $1, location = $2, capacity = $3, facilities = $4, image_url = $5, is_active = $6
        WHERE id = $7
-       RETURNING *`,
+       RETURNING id, name, location, capacity, facilities, image_url, is_active, created_at`,
       [updatedName, updatedLocation, updatedCapacity, updatedFacilities, updatedImageUrl, updatedIsActive, id]
     );
 
@@ -128,51 +128,55 @@ const updateAuditorium = async (req, res) => {
   }
 };
 
+// Stores an uploaded photo in PostgreSQL. The URL carries a version so browsers fetch the new image at once.
 const updateAuditoriumImage = async (req, res) => {
   try {
     const { id } = req.params;
-
-    if (!req.file) {
-      return res.status(400).json({
-        success: false,
-        message: 'No image file uploaded. Please choose an image file (JPG, PNG, WEBP, GIF).',
-      });
+    if (!req.file || !req.file.buffer || req.file.buffer.length === 0) {
+      return res.status(400).json({ success: false, message: 'Choose an image to upload (JPG, PNG or WEBP, max 5 MB).' });
     }
-
-    const existing = await pool.query('SELECT * FROM auditoriums WHERE id = $1', [id]);
-    if (existing.rows.length === 0) {
-      return res.status(404).json({
-        success: false,
-        message: 'Auditorium not found.',
-      });
-    }
-
-    const imageUrl = `/uploads/${req.file.filename}`;
-
+    const imageUrl = `/api/auditoriums/${parseInt(id, 10)}/image?v=${Date.now()}`;
     const result = await pool.query(
-      `UPDATE auditoriums 
-       SET image_url = $1
-       WHERE id = $2
-       RETURNING *`,
-      [imageUrl, id]
+      `UPDATE auditoriums SET image_data = $1, image_mimetype = $2, image_url = $3
+       WHERE id = $4 RETURNING id, name, location, capacity, facilities, image_url, is_active, created_at`,
+      [req.file.buffer, req.file.mimetype || 'image/jpeg', imageUrl, id]
     );
-
+    if (result.rows.length === 0) {
+      return res.status(404).json({ success: false, message: 'Auditorium not found.' });
+    }
     return res.status(200).json({
       success: true,
-      message: `Auditorium image updated successfully for ${result.rows[0].name}.`,
+      message: `Image updated for ${result.rows[0].name}.`,
       auditorium: result.rows[0],
       imageUrl,
     });
   } catch (error) {
     console.error('updateAuditoriumImage error:', error);
-    return res.status(500).json({
-      success: false,
-      message: error.message || 'Internal server error uploading auditorium image.',
-    });
+    return res.status(500).json({ success: false, message: 'Could not save the image.' });
+  }
+};
+
+// GET /api/auditoriums/:id/image — public (hall photos are shown on the home page)
+const getAuditoriumImage = async (req, res) => {
+  try {
+    const result = await pool.query('SELECT image_data, image_mimetype FROM auditoriums WHERE id = $1', [parseInt(req.params.id, 10)]);
+    const row = result.rows[0];
+    if (!row || !row.image_data) {
+      return res.status(404).json({ success: false, message: 'No image for this auditorium.' });
+    }
+    res.setHeader('Content-Type', row.image_mimetype || 'image/jpeg');
+    res.setHeader('Content-Length', row.image_data.length);
+    // The URL changes (?v=...) whenever a new image is uploaded, so it is safe to cache for a long time
+    res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+    return res.end(row.image_data);
+  } catch (error) {
+    console.error('getAuditoriumImage error:', error.message);
+    return res.status(500).json({ success: false, message: 'Could not load the image.' });
   }
 };
 
 module.exports = {
+  getAuditoriumImage,
   getAllAuditoriums,
   getAuditoriumById,
   createAuditorium,

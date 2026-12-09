@@ -186,6 +186,7 @@ export default function DeanRequestDetailsModal({
             </p>
           </div>
 
+          {request.expectedParticipants ? (
           <div>
             <span className="text-[10px] uppercase font-bold tracking-wider text-[#64748B] block">
               Expected Participants
@@ -200,6 +201,7 @@ export default function DeanRequestDetailsModal({
               </Badge>
             </div>
           </div>
+          ) : null}
         </div>
       </section>
 
@@ -339,7 +341,6 @@ export default function DeanRequestDetailsModal({
                     setValidationError('')
                   }
                 }}
-                placeholder="Enter academic feedback or rejection reason (required if rejecting)..."
                 className={`w-full p-3 rounded-xl border ${
                   validationError
                     ? 'border-red-500 focus:border-red-500 ring-2 ring-red-500/15'

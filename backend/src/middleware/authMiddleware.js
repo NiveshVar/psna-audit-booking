@@ -3,6 +3,11 @@ const pool = require('../config/db');
 const { getJwtSecret } = require('../config/security');
 require('dotenv').config();
 
+// Sliding sessions: a signed-in user who keeps using the app is renewed automatically, so they only
+// have to sign in again after JWT_EXPIRES_IN (default 30 days) without any activity.
+const SESSION_LENGTH = process.env.JWT_EXPIRES_IN || '30d';
+const RENEW_AFTER_SECONDS = 24 * 60 * 60; // renew at most once a day
+
 const verifyToken = async (req, res, next) => {
   const authHeader = req.headers.authorization;
 
@@ -45,6 +50,23 @@ const verifyToken = async (req, res, next) => {
       department: dbUser.department,
       tv: Number(dbUser.token_version ?? 0),
     };
+
+    const issuedAt = Number(decoded.iat || 0);
+    if (issuedAt && Math.floor(Date.now() / 1000) - issuedAt > RENEW_AFTER_SECONDS) {
+      const renewed = jwt.sign(
+        {
+          userId: dbUser.id,
+          full_name: dbUser.full_name,
+          email: dbUser.email,
+          role: dbUser.role,
+          department: dbUser.department,
+          tv: Number(dbUser.token_version ?? 0),
+        },
+        getJwtSecret(),
+        { expiresIn: SESSION_LENGTH }
+      );
+      res.setHeader('X-Refreshed-Token', renewed);
+    }
     return next();
   } catch (error) {
     return res.status(401).json({

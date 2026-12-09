@@ -35,7 +35,7 @@ export function MetricCard({
       <div className="flex items-start justify-between gap-3">
         <span
           className={cn(
-            'text-[11px] font-bold uppercase tracking-wider',
+            'text-[13px] font-medium',
             accent ? 'text-slate-200' : 'text-[#475569]'
           )}
         >
@@ -70,7 +70,7 @@ export function MetricCard({
       {helper && (
         <p
           className={cn(
-            'mt-2 text-xs leading-snug truncate',
+            'mt-2 text-xs leading-snug line-clamp-2',
             accent ? 'text-slate-200/85' : 'text-[#475569]'
           )}
         >

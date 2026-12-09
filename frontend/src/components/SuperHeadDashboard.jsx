@@ -151,6 +151,7 @@ export default function SuperHeadDashboard() {
   const [formLocation, setFormLocation] = useState('')
   const [formCapacity, setFormCapacity] = useState('')
   const [formImageUrl, setFormImageUrl] = useState('')
+  const [formImageFile, setFormImageFile] = useState(null)
   const [formPassword, setFormPassword] = useState('')
   const [formError, setFormError] = useState('')
   const [isSubmitting, setIsSubmitting] = useState(false)
@@ -168,7 +169,7 @@ export default function SuperHeadDashboard() {
 
   // Session Timings Handlers
   const handleResetSessions = () => {
-    if (window.confirm('Reset session windows to standard institutional schedule?')) {
+    if (window.confirm('Reset session timings to the standard schedule?')) {
       setSessionTimings(DEFAULT_SESSIONS)
       try {
         localStorage.setItem('auditoria_session_timings', JSON.stringify(DEFAULT_SESSIONS))
@@ -222,7 +223,7 @@ export default function SuperHeadDashboard() {
       }
     } catch (err) {
       console.error('Error fetching staff from PostgreSQL:', err)
-      setApiError('Unable to connect to PostgreSQL backend. Ensure the backend server is running.')
+      setApiError('Unable to reach the server. Please try again in a moment.')
     } finally {
       setIsLoading(false)
     }
@@ -258,13 +259,17 @@ export default function SuperHeadDashboard() {
   }
 
   // Create New Auditorium Venue
-  const handleCreateAuditorium = async ({ name, location, capacity, image_url }) => {
+  const handleCreateAuditorium = async ({ name, location, capacity, imageFile }) => {
     if (!name || !name.trim()) {
       setFormError('Please enter the auditorium name.')
       return
     }
     if (!capacity || Number(capacity) <= 0) {
       setFormError('Please enter a valid seating capacity (e.g. 500).')
+      return
+    }
+    if (!(imageFile instanceof File)) {
+      setFormError('Please upload a photo of the auditorium.')
       return
     }
 
@@ -276,11 +281,12 @@ export default function SuperHeadDashboard() {
         location: location ? location.trim() : 'College Campus',
         capacity: Number(capacity) || 500,
         facilities: ['Air conditioned', 'Sound system', 'Stage & Spotlight', 'Podium'],
-        image_url: image_url || '/srl.jpg',
       })
 
       if (res && (res.success || res.auditorium)) {
-        triggerToast(`Auditorium "${name.trim()}" added successfully.`)
+        const newId = res.auditorium?.id
+        if (newId) await api.auditoriums.updateImage(newId, imageFile)
+        triggerToast(`Auditorium "${name.trim()}" added.`)
         setEditingItem(null)
         if (refreshAuditoriums) await refreshAuditoriums()
         await fetchStaffFromDb()
@@ -291,40 +297,6 @@ export default function SuperHeadDashboard() {
       setFormError(err.message || 'Error creating auditorium in database.')
     } finally {
       setIsSubmitting(false)
-    }
-  }
-
-  // Remove / Revert Auditorium Image to Default
-  const handleRemoveAudImage = async (audId, audName) => {
-    if (
-      !window.confirm(
-        `Are you sure you want to remove the custom image for ${audName}? It will revert to the default campus visual.`
-      )
-    ) {
-      return
-    }
-    setSavingAudId(audId)
-    try {
-      const fallbackImg = audName.toLowerCase().includes('srl')
-        ? '/srl.jpg'
-        : audName.toLowerCase().includes('civil')
-        ? '/civil.jpg'
-        : '/shanon.jpg'
-      const res = await api.auditoriums.update(audId, { image_url: fallbackImg })
-      if (res && res.success) {
-        triggerToast(`Image for ${audName} reverted to default.`)
-        setSelectedAudImages((prev) => {
-          const next = { ...prev }
-          delete next[audId]
-          return next
-        })
-        if (refreshAuditoriums) await refreshAuditoriums()
-        await fetchStaffFromDb()
-      }
-    } catch (err) {
-      alert(err.message || 'Error resetting auditorium image.')
-    } finally {
-      setSavingAudId(null)
     }
   }
 
@@ -375,7 +347,7 @@ export default function SuperHeadDashboard() {
     try {
       const res = await api.auditoriums.updateImage(audId, selected.file)
       if (res && res.success) {
-        triggerToast(`Image for ${audName || 'Auditorium'} saved permanently in PostgreSQL.`)
+        triggerToast(`Image for ${audName || 'Auditorium'} saved.`)
         setSelectedAudImages((prev) => {
           const next = { ...prev }
           delete next[audId]
@@ -491,12 +463,12 @@ export default function SuperHeadDashboard() {
       })
 
       if (res && res.success) {
-        triggerToast(`New Dean "${nameToSave}" created successfully in PostgreSQL.`)
+        triggerToast(`Dean account "${nameToSave}" added.`)
         setEditingItem(null)
         await fetchStaffFromDb()
       }
     } catch (err) {
-      setFormError(err.message || 'Error creating Dean in PostgreSQL database.')
+      setFormError(err.message || 'Could not create the Dean account.')
     } finally {
       setIsSubmitting(false)
     }
@@ -539,7 +511,7 @@ export default function SuperHeadDashboard() {
       })
 
       if (res && res.success) {
-        triggerToast('Dean information saved permanently in PostgreSQL.')
+        triggerToast('Dean details saved.')
         setEditingItem(null)
         setInlineInputs((prev) => {
           const next = { ...prev }
@@ -549,7 +521,7 @@ export default function SuperHeadDashboard() {
         await fetchStaffFromDb()
       }
     } catch (err) {
-      setFormError(err.message || 'Error saving Dean to PostgreSQL database.')
+      setFormError(err.message || 'Could not save the Dean details.')
     } finally {
       setIsSubmitting(false)
     }
@@ -590,12 +562,12 @@ export default function SuperHeadDashboard() {
       })
 
       if (res && res.success) {
-        triggerToast(`New Principal "${nameToSave}" created successfully in PostgreSQL.`)
+        triggerToast(`Principal account "${nameToSave}" added.`)
         setEditingItem(null)
         await fetchStaffFromDb()
       }
     } catch (err) {
-      setFormError(err.message || 'Error creating Principal in PostgreSQL database.')
+      setFormError(err.message || 'Could not create the Principal account.')
     } finally {
       setIsSubmitting(false)
     }
@@ -638,7 +610,7 @@ export default function SuperHeadDashboard() {
       })
 
       if (res && res.success) {
-        triggerToast('Principal information saved permanently in PostgreSQL.')
+        triggerToast('Principal details saved.')
         setEditingItem(null)
         setInlineInputs((prev) => {
           const next = { ...prev }
@@ -648,7 +620,7 @@ export default function SuperHeadDashboard() {
         await fetchStaffFromDb()
       }
     } catch (err) {
-      setFormError(err.message || 'Error saving Principal to PostgreSQL database.')
+      setFormError(err.message || 'Could not save the Principal details.')
     } finally {
       setIsSubmitting(false)
     }
@@ -693,12 +665,12 @@ export default function SuperHeadDashboard() {
       })
 
       if (res && res.success) {
-        triggerToast('Hall Admin account created successfully in PostgreSQL.')
+        triggerToast('Hall Admin account added.')
         setEditingItem(null)
         await fetchStaffFromDb()
       }
     } catch (err) {
-      setFormError(err.message || 'Error creating Hall Admin in PostgreSQL database.')
+      setFormError(err.message || 'Could not create the Hall Admin account.')
     } finally {
       setIsSubmitting(false)
     }
@@ -739,7 +711,7 @@ export default function SuperHeadDashboard() {
       })
 
       if (res && res.success) {
-        triggerToast('Hall Admin information saved permanently in PostgreSQL.')
+        triggerToast('Hall Admin details saved.')
         setEditingItem(null)
         setInlineInputs((prev) => {
           const next = { ...prev }
@@ -749,7 +721,7 @@ export default function SuperHeadDashboard() {
         await fetchStaffFromDb()
       }
     } catch (err) {
-      setFormError(err.message || 'Error saving Hall Admin to PostgreSQL database.')
+      setFormError(err.message || 'Could not save the Hall Admin details.')
     } finally {
       setIsSubmitting(false)
     }
@@ -804,7 +776,7 @@ export default function SuperHeadDashboard() {
         await fetchStaffFromDb()
       }
     } catch (err) {
-      setFormError(err.message || 'Error creating Technician in PostgreSQL database.')
+      setFormError(err.message || 'Could not add the technician.')
     } finally {
       setIsSubmitting(false)
     }
@@ -860,7 +832,7 @@ export default function SuperHeadDashboard() {
         await fetchStaffFromDb()
       }
     } catch (err) {
-      setFormError(err.message || 'Error updating Technician in PostgreSQL database.')
+      setFormError(err.message || 'Could not update the technician.')
     } finally {
       setIsSubmitting(false)
     }
@@ -878,7 +850,7 @@ export default function SuperHeadDashboard() {
     setEditingItem({
       type: 'ADD_HOD',
       title: 'Add Department Account',
-      subtitle: 'Assign Department Email, Mobile & Password in PostgreSQL',
+      subtitle: 'Sign-in email, mobile and password for the department',
     })
   }
 
@@ -891,7 +863,7 @@ export default function SuperHeadDashboard() {
     setEditingItem({
       type: 'ADD_DEAN',
       title: 'Add Dean',
-      subtitle: 'Create a new Dean clearance authority in PostgreSQL database',
+      subtitle: 'Approves auditorium bookings',
     })
   }
 
@@ -904,7 +876,7 @@ export default function SuperHeadDashboard() {
     setEditingItem({
       type: 'ADD_PRINCIPAL',
       title: 'Add Principal',
-      subtitle: 'Create a new Principal executive sanction head in PostgreSQL database',
+      subtitle: 'Views all bookings and can book halls',
     })
   }
 
@@ -923,7 +895,7 @@ export default function SuperHeadDashboard() {
     setEditingItem({
       type: 'ADD_HALL_ADMIN',
       title: 'Add Hall Admin',
-      subtitle: 'Create the single Hall Admin / Auditorium Head in PostgreSQL database',
+      subtitle: 'Runs the halls and administers the system',
     })
   }
 
@@ -936,7 +908,7 @@ export default function SuperHeadDashboard() {
     setEditingItem({
       type: 'ADD_TECHNICIAN',
       title: 'Add Technician',
-      subtitle: 'Create a new technical staff account stored in PostgreSQL database',
+      subtitle: 'Signs in to see assigned events',
     })
   }
 
@@ -990,11 +962,12 @@ export default function SuperHeadDashboard() {
     setFormName('')
     setFormLocation('')
     setFormCapacity(500)
-    setFormImageUrl('/srl.jpg')
+    setFormImageUrl('')
+    setFormImageFile(null)
     setEditingItem({
       type: 'ADD_AUDITORIUM',
       title: 'Add New Auditorium',
-      subtitle: 'Create and register a new institutional auditorium venue stored in PostgreSQL',
+      subtitle: 'A hall that can be booked',
     })
   }
 
@@ -1016,7 +989,7 @@ export default function SuperHeadDashboard() {
         type: 'DEAN',
         data,
         title: 'Edit Dean Details',
-        subtitle: 'Institutional Academic Affairs Clearance Authority',
+        subtitle: 'Approves auditorium bookings',
       })
       setFormName(data?.name || '')
       setFormEmail(data?.email || '')
@@ -1026,7 +999,7 @@ export default function SuperHeadDashboard() {
         type: 'PRINCIPAL',
         data,
         title: 'Edit Principal Details',
-        subtitle: 'Executive Sanction & Institutional Head',
+        subtitle: 'Views all bookings and can book halls',
       })
       setFormName(data?.name || '')
       setFormEmail(data?.email || '')
@@ -1132,7 +1105,7 @@ export default function SuperHeadDashboard() {
         name: formName,
         location: formLocation,
         capacity: formCapacity,
-        image_url: formImageUrl,
+        imageFile: formImageFile,
       })
     }
   }
@@ -1172,7 +1145,7 @@ export default function SuperHeadDashboard() {
     'w-full h-10 rounded-xl border border-[#DCE3EC] bg-white px-3 text-xs sm:text-[13px] text-[#0F172A] placeholder:text-[#94A3B8] outline-none focus:border-[#234060] focus:ring-2 focus:ring-[#234060]/12 transition-all'
 
   const labelFieldClass =
-    'block text-[10px] font-bold uppercase tracking-wider text-[#475569] mb-1.5'
+    'block text-[13px] font-medium text-[#475569] mb-1.5'
 
   return (
     <div className="min-h-screen bg-[#F7F9FB] text-[#0F172A] pb-16">
@@ -1221,7 +1194,7 @@ export default function SuperHeadDashboard() {
         {apiError && (
           <NotificationBanner
             variant="error"
-            title="PostgreSQL Sync Warning"
+            title="Could not load data"
             message={apiError}
             action={
               <Button variant="destructive" size="xs" onClick={fetchStaffFromDb}>
@@ -1233,8 +1206,6 @@ export default function SuperHeadDashboard() {
 
         {/* Institutional Overview Header + KPI Strip */}
         <PageHeader
-          eyebrow="Administration"
-          eyebrowIcon={ShieldCheck}
           title="Accounts, Halls & Sessions"
           description="Manage sign-in accounts, technicians, auditoriums and session timings."
           actions={
@@ -1295,7 +1266,7 @@ export default function SuperHeadDashboard() {
                     </div>
                     <div className="min-w-0">
                       <h2 className="text-base font-bold text-[#0F172A] truncate">Principal</h2>
-                      <p className="text-[11px] text-[#64748B]">Tier 1 · Executive Sanction</p>
+                      <p className="text-[11px] text-[#64748B]">Views all bookings</p>
                     </div>
                   </div>
                   <div className="flex items-center gap-1.5 shrink-0">
@@ -1350,21 +1321,18 @@ export default function SuperHeadDashboard() {
                       type="text"
                       value={inlineInputs['principal']?.name || ''}
                       onChange={(e) => handleInlineChange('principal', 'name', e.target.value)}
-                      placeholder="Principal Name"
                       className={inputFieldClass}
                     />
                     <input
                       type="email"
                       value={inlineInputs['principal']?.email || ''}
                       onChange={(e) => handleInlineChange('principal', 'email', e.target.value)}
-                      placeholder="Principal Email"
                       className={`${inputFieldClass} font-mono`}
                     />
                     <input
                       type="tel"
                       value={inlineInputs['principal']?.phone || ''}
                       onChange={(e) => handleInlineChange('principal', 'phone', e.target.value)}
-                      placeholder="Phone (Optional)"
                       className={inputFieldClass}
                     />
                     <Button
@@ -1390,7 +1358,7 @@ export default function SuperHeadDashboard() {
                     </div>
                     <div className="min-w-0">
                       <h2 className="text-base font-bold text-[#0F172A] truncate">Dean</h2>
-                      <p className="text-[11px] text-[#64748B]">Tier 2 · Academic Clearance</p>
+                      <p className="text-[11px] text-[#64748B]">Approves bookings</p>
                     </div>
                   </div>
                   <div className="flex items-center gap-1.5 shrink-0">
@@ -1445,21 +1413,18 @@ export default function SuperHeadDashboard() {
                       type="text"
                       value={inlineInputs['dean']?.name || ''}
                       onChange={(e) => handleInlineChange('dean', 'name', e.target.value)}
-                      placeholder="Dean Name"
                       className={inputFieldClass}
                     />
                     <input
                       type="email"
                       value={inlineInputs['dean']?.email || ''}
                       onChange={(e) => handleInlineChange('dean', 'email', e.target.value)}
-                      placeholder="Dean Email"
                       className={`${inputFieldClass} font-mono`}
                     />
                     <input
                       type="tel"
                       value={inlineInputs['dean']?.phone || ''}
                       onChange={(e) => handleInlineChange('dean', 'phone', e.target.value)}
-                      placeholder="Phone (Optional)"
                       className={inputFieldClass}
                     />
                     <Button
@@ -1486,7 +1451,7 @@ export default function SuperHeadDashboard() {
                     <div className="min-w-0">
                       <h2 className="text-base font-bold text-[#0F172A] truncate">Hall Admin</h2>
                       <p className="text-[11px] text-[#64748B]">
-                        Tier 3 · Single Central Controller
+                        Runs the halls and administers the system
                       </p>
                     </div>
                   </div>
@@ -1559,21 +1524,18 @@ export default function SuperHeadDashboard() {
                       type="text"
                       value={inlineInputs['hall_admin']?.name || ''}
                       onChange={(e) => handleInlineChange('hall_admin', 'name', e.target.value)}
-                      placeholder="Hall Admin Name"
                       className={inputFieldClass}
                     />
                     <input
                       type="email"
                       value={inlineInputs['hall_admin']?.email || ''}
                       onChange={(e) => handleInlineChange('hall_admin', 'email', e.target.value)}
-                      placeholder="Hall Admin Email"
                       className={`${inputFieldClass} font-mono`}
                     />
                     <input
                       type="tel"
                       value={inlineInputs['hall_admin']?.phone || ''}
                       onChange={(e) => handleInlineChange('hall_admin', 'phone', e.target.value)}
-                      placeholder="Phone (Optional)"
                       className={inputFieldClass}
                     />
                     <Button
@@ -1745,9 +1707,9 @@ export default function SuperHeadDashboard() {
                   <Search className="w-3.5 h-3.5 text-[#64748B] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                   <input
                     type="text"
+                    aria-label="Search departments"
                     value={searchDept}
                     onChange={(e) => setSearchDept(e.target.value)}
-                    placeholder="Search department or email..."
                     className="w-full h-9.5 rounded-xl border border-[#DCE3EC] bg-[#F7F9FB] px-4 pl-9 pr-8 text-xs text-[#0F172A] placeholder:text-[#94A3B8] outline-none focus:border-[#234060] focus:bg-white transition-all"
                   />
                   {searchDept && (
@@ -1874,7 +1836,7 @@ export default function SuperHeadDashboard() {
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
-              {venuesList.map((aud, idx) => {
+              {venuesList.map((aud) => {
                 const audId = aud.id || aud.auditorium_id
                 const audName = aud.name || aud.auditorium_name
                 const fallbackImg = audName.toLowerCase().includes('srl')
@@ -1886,16 +1848,6 @@ export default function SuperHeadDashboard() {
                 const selected = selectedAudImages[audId]
                 const previewImg = selected?.previewUrl || currentImg
                 const isSavingThis = savingAudId === audId
-                const hasCustomImg = aud.image_url && aud.image_url !== fallbackImg
-
-                const matchedTech = techniciansList[idx]
-                const techDisplay = matchedTech
-                  ? `${matchedTech.technician_name || matchedTech.name} (${matchedTech.technician_phone || matchedTech.phone || 'N/A'})`
-                  : audName.toLowerCase().includes('srl')
-                  ? 'Ganesh (98765 43210)'
-                  : audName.toLowerCase().includes('civil')
-                  ? 'Kumar (98765 12340)'
-                  : 'Praveen (98765 67890)'
 
                 return (
                   <div
@@ -1950,21 +1902,16 @@ export default function SuperHeadDashboard() {
                             e.target.src = fallbackImg
                           }}
                         />
-                        <div className="absolute inset-0 bg-gradient-to-t from-slate-950/70 via-transparent to-transparent pointer-events-none" />
-                        <div className="absolute bottom-2 left-2 right-2 flex items-center justify-between text-white text-[10px] font-medium">
-                          <span className="truncate bg-slate-950/65 px-2 py-0.5 rounded font-mono">
-                            {selected?.file
-                              ? selected.file.name
-                              : aud.image_url
-                              ? 'Custom Photo'
-                              : 'Default Asset'}
-                          </span>
-                          {selected?.file && (
-                            <span className="bg-[#234060] text-white font-bold px-1.5 py-0.5 rounded text-[9px] uppercase">
-                              Preview
-                            </span>
-                          )}
-                        </div>
+                        {/* Only label the photo while a new one is waiting to be saved */}
+                        {selected?.file && (
+                          <>
+                            <div className="absolute inset-0 bg-gradient-to-t from-slate-950/70 via-transparent to-transparent pointer-events-none" />
+                            <div className="absolute bottom-2 left-2 right-2 flex items-center justify-between gap-2 text-white text-[11px] font-medium">
+                              <span className="truncate bg-slate-950/65 px-2 py-0.5 rounded">{selected.file.name}</span>
+                              <span className="bg-[#234060] text-white font-semibold px-1.5 py-0.5 rounded text-[10px]">Not saved yet</span>
+                            </div>
+                          </>
+                        )}
                       </div>
 
                       {selected?.error && (
@@ -1974,10 +1921,6 @@ export default function SuperHeadDashboard() {
                         </div>
                       )}
 
-                      <div className="mt-3 text-xs text-[#64748B] flex items-center justify-between gap-2">
-                        <span>Crew Lead:</span>
-                        <span className="font-semibold text-[#0F172A] truncate">{techDisplay}</span>
-                      </div>
                     </div>
 
                     <div className="mt-4 pt-3 border-t border-[#E2E8F0] space-y-2">
@@ -2011,15 +1954,6 @@ export default function SuperHeadDashboard() {
                             title="Discard selection"
                           >
                             <X className="w-3.5 h-3.5" />
-                          </Button>
-                        ) : hasCustomImg ? (
-                          <Button
-                            variant="destructive-outline"
-                            size="xs"
-                            onClick={() => handleRemoveAudImage(audId, audName)}
-                            title="Reset back to default auditorium photo"
-                          >
-                            Reset
                           </Button>
                         ) : null}
                       </div>
@@ -2090,7 +2024,6 @@ export default function SuperHeadDashboard() {
                         }))
                       }
                       className={`${inputFieldClass} font-mono font-semibold tabular-nums`}
-                      placeholder="09:00 AM"
                     />
                   </div>
                   <div>
@@ -2105,7 +2038,6 @@ export default function SuperHeadDashboard() {
                         }))
                       }
                       className={`${inputFieldClass} font-mono font-semibold tabular-nums`}
-                      placeholder="01:00 PM"
                     />
                   </div>
                 </div>
@@ -2131,7 +2063,6 @@ export default function SuperHeadDashboard() {
                         }))
                       }
                       className={`${inputFieldClass} font-mono font-semibold tabular-nums`}
-                      placeholder="02:00 PM"
                     />
                   </div>
                   <div>
@@ -2146,7 +2077,6 @@ export default function SuperHeadDashboard() {
                         }))
                       }
                       className={`${inputFieldClass} font-mono font-semibold tabular-nums`}
-                      placeholder="05:30 PM"
                     />
                   </div>
                 </div>
@@ -2280,7 +2210,6 @@ export default function SuperHeadDashboard() {
                       type="text"
                       value={formName}
                       onChange={(e) => setFormName(e.target.value)}
-                      placeholder="e.g. Mechanical Seminar Hall"
                       className={inputFieldClass}
                       autoFocus
                       required
@@ -2293,7 +2222,6 @@ export default function SuperHeadDashboard() {
                       type="text"
                       value={formLocation}
                       onChange={(e) => setFormLocation(e.target.value)}
-                      placeholder="e.g. Academic Block B, Ground Floor"
                       className={inputFieldClass}
                       required
                     />
@@ -2307,7 +2235,6 @@ export default function SuperHeadDashboard() {
                       max="10000"
                       value={formCapacity}
                       onChange={(e) => setFormCapacity(parseInt(e.target.value, 10) || '')}
-                      placeholder="e.g. 500"
                       className={`${inputFieldClass} font-mono tabular-nums`}
                       required
                     />
@@ -2319,19 +2246,32 @@ export default function SuperHeadDashboard() {
 
                   {editingItem.type === 'ADD_AUDITORIUM' && (
                     <div>
-                      <label className={labelFieldClass}>Default Visual Style</label>
-                      <select
-                        value={formImageUrl}
-                        onChange={(e) => setFormImageUrl(e.target.value)}
-                        className={`${inputFieldClass} font-medium cursor-pointer`}
-                      >
-                        <option value="/srl.jpg">SRL Style Photo (/srl.jpg)</option>
-                        <option value="/civil.jpg">Civil Mech Style Photo (/civil.jpg)</option>
-                        <option value="/shanon.jpg">Shanon Hall Style Photo (/shanon.jpg)</option>
-                      </select>
-                      <p className="text-[11px] text-[#64748B] mt-1">
-                        You can upload a custom photograph anytime after adding.
-                      </p>
+                      <label htmlFor="new-aud-image" className={labelFieldClass}>Photo *</label>
+                      <input
+                        id="new-aud-image"
+                        type="file"
+                        accept="image/jpeg,image/png,image/webp"
+                        onChange={(e) => {
+                          const f = e.target.files?.[0]
+                          if (!f) return
+                          if (!/^image\/(jpeg|png|webp)$/i.test(f.type)) {
+                            setFormError('The photo must be a JPG, PNG or WEBP image.')
+                            return
+                          }
+                          if (f.size > 5 * 1024 * 1024) {
+                            setFormError('The photo must be 5 MB or smaller.')
+                            return
+                          }
+                          setFormError('')
+                          setFormImageFile(f)
+                          setFormImageUrl(URL.createObjectURL(f))
+                        }}
+                        className="block w-full text-sm text-[#475569] file:mr-3 file:h-9 file:px-3 file:rounded-lg file:border file:border-[#DCE3EC] file:bg-white file:text-sm file:font-semibold file:text-[#234060] hover:file:bg-[#EEF3F8]"
+                      />
+                      {formImageFile && formImageUrl && (
+                        <img src={formImageUrl} alt="Selected auditorium photo" className="mt-2 h-28 w-full object-cover rounded-xl border border-[#E2E8F0]" />
+                      )}
+                      <p className="text-[11px] text-[#64748B] mt-1">JPG, PNG or WEBP, up to 5 MB.</p>
                     </div>
                   )}
                 </>
@@ -2356,19 +2296,6 @@ export default function SuperHeadDashboard() {
                         type="text"
                         value={formName}
                         onChange={(e) => setFormName(e.target.value)}
-                        placeholder={
-                          editingItem.type === 'ADD_DEAN' || editingItem.type === 'DEAN'
-                            ? 'Enter Dean Name'
-                            : editingItem.type === 'ADD_PRINCIPAL' || editingItem.type === 'PRINCIPAL'
-                            ? 'Enter Principal Name'
-                            : editingItem.type === 'ADD_HALL_ADMIN' ||
-                              editingItem.type === 'HALL_ADMIN'
-                            ? 'Enter Hall Admin Name'
-                            : editingItem.type === 'ADD_TECHNICIAN' ||
-                              editingItem.type === 'TECHNICIAN'
-                            ? 'Enter Technician Name (e.g. Ganesh Kumar)'
-                            : 'Enter full name'
-                        }
                         className={inputFieldClass}
                         autoFocus
                         required
@@ -2390,27 +2317,12 @@ export default function SuperHeadDashboard() {
                         : editingItem.type === 'ADD_TECHNICIAN' ||
                           editingItem.type === 'TECHNICIAN'
                         ? 'Technician Email *'
-                        : 'Institutional Email'}
+                        : 'Email'}
                     </label>
                     <input
                       type="email"
                       value={formEmail}
                       onChange={(e) => setFormEmail(e.target.value)}
-                      placeholder={
-                        editingItem.type === 'ADD_HOD' || editingItem.type === 'HOD'
-                          ? 'Enter department email (e.g. it@college.edu)'
-                          : editingItem.type === 'ADD_DEAN' || editingItem.type === 'DEAN'
-                          ? 'Enter Dean Email (e.g. dean@college.edu)'
-                          : editingItem.type === 'ADD_PRINCIPAL' || editingItem.type === 'PRINCIPAL'
-                          ? 'Enter Principal Email (e.g. principal@college.edu)'
-                          : editingItem.type === 'ADD_HALL_ADMIN' ||
-                            editingItem.type === 'HALL_ADMIN'
-                          ? 'Enter Hall Admin Email (e.g. admin.hall@college.edu)'
-                          : editingItem.type === 'ADD_TECHNICIAN' ||
-                            editingItem.type === 'TECHNICIAN'
-                          ? 'Enter Technician Email (e.g. ganesh@psnacet.edu.in)'
-                          : 'Enter institutional email'
-                      }
                       className={`${inputFieldClass} font-mono`}
                       required
                     />
@@ -2426,11 +2338,6 @@ export default function SuperHeadDashboard() {
                       type="tel"
                       value={formPhone}
                       onChange={(e) => setFormPhone(e.target.value)}
-                      placeholder={
-                        editingItem.type === 'ADD_TECHNICIAN' || editingItem.type === 'TECHNICIAN'
-                          ? 'Enter 10-digit Phone Number (e.g. 9876543210)'
-                          : 'Enter Contact Phone Number (e.g. 98421 99887)'
-                      }
                       className={inputFieldClass}
                       required={
                         editingItem.type === 'ADD_TECHNICIAN' || editingItem.type === 'TECHNICIAN'
@@ -2461,11 +2368,6 @@ export default function SuperHeadDashboard() {
                           setFormPassword(e.target.value)
                           setFormError('')
                         }}
-                        placeholder={
-                          editingItem.type.startsWith('ADD_')
-                            ? 'Enter new password (minimum 8 characters)'
-                            : 'Leave blank to keep the current password'
-                        }
                         className={`${inputFieldClass} font-mono`}
                         required={editingItem.type.startsWith('ADD_')}
                       />

@@ -16,59 +16,155 @@ function triggerDownload(blob, fileName) {
 
 const cellText = (v) => (v === null || v === undefined ? '' : String(v))
 
+let logoCache = null
+// The PSNA logo as a data URL (loaded once), for the PDF header
+async function loadLogo() {
+  if (logoCache) return logoCache
+  try {
+    const res = await fetch('/psna-logo.png')
+    if (!res.ok) return null
+    const blob = await res.blob()
+    const dataUrl = await new Promise((resolve, reject) => {
+      const reader = new FileReader()
+      reader.onload = () => resolve(reader.result)
+      reader.onerror = reject
+      reader.readAsDataURL(blob)
+    })
+    const size = await new Promise((resolve) => {
+      const img = new Image()
+      img.onload = () => resolve({ w: img.naturalWidth || 1, h: img.naturalHeight || 1 })
+      img.onerror = () => resolve({ w: 1, h: 1 })
+      img.src = dataUrl
+    })
+    logoCache = { dataUrl, ...size }
+    return logoCache
+  } catch {
+    return null
+  }
+}
+
+const NAVY = [35, 64, 96]
+const INK = [15, 23, 42]
+const MUTED = [100, 116, 139]
+const LINE = [226, 232, 240]
+
 /**
+ * Professional table report: logo header, filter summary, table, page footer.
  * @param {object} opts
  * @param {string} opts.title        e.g. "Booking History"
- * @param {string[]} opts.details    lines under the title (filters, scope)
+ * @param {[string, string][]} opts.filters  label/value pairs shown under the header
  * @param {{key: string, label: string, width?: number}[]} opts.columns
  * @param {object[]} opts.rows
  * @param {string} opts.fileName     without extension
+ * @param {Window|null} opts.previewWindow  open the PDF in this tab instead of downloading
  */
-export async function downloadTablePdf({ title, details = [], columns, rows, fileName, previewWindow = null }) {
-  const [{ jsPDF }, { default: autoTable }] = await Promise.all([import('jspdf'), import('jspdf-autotable')])
+export async function downloadTablePdf({ title, filters = [], columns, rows, fileName, previewWindow = null }) {
+  const [{ jsPDF }, { default: autoTable }, logo] = await Promise.all([import('jspdf'), import('jspdf-autotable'), loadLogo()])
   const doc = new jsPDF({ orientation: 'landscape', unit: 'pt', format: 'a4' })
   const pageWidth = doc.internal.pageSize.getWidth()
+  const pageHeight = doc.internal.pageSize.getHeight()
+  const M = 36 // page margin
+  const generated = new Date().toLocaleString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' })
+  const totalPagesAlias = '{total_pages}'
 
-  doc.setFillColor(35, 64, 96)
-  doc.rect(0, 0, pageWidth, 52, 'F')
-  doc.setTextColor(255, 255, 255)
+  const drawLogo = (x, y, h) => {
+    if (!logo) return 0
+    const w = (logo.w / logo.h) * h
+    // Same alias on every page so the image is embedded in the file only once
+    doc.addImage(logo.dataUrl, 'PNG', x, y, w, h, 'psna-logo', 'FAST')
+    return w
+  }
+
+  // ---- First-page header
+  const logoW = drawLogo(M, 26, 48)
+  const textX = M + (logoW ? logoW + 12 : 0)
+  doc.setTextColor(...INK)
   doc.setFont('helvetica', 'bold')
-  doc.setFontSize(12)
-  doc.text(COLLEGE.toUpperCase(), 24, 22)
+  doc.setFontSize(14)
+  doc.text(COLLEGE, textX, 46)
   doc.setFont('helvetica', 'normal')
-  doc.setFontSize(9)
-  doc.text('Auditorium Booking System', 24, 38)
+  doc.setFontSize(9.5)
+  doc.setTextColor(...MUTED)
+  doc.text('Auditorium Booking System', textX, 62)
   doc.setFont('helvetica', 'bold')
-  doc.setFontSize(12)
-  doc.text(title.toUpperCase(), pageWidth - 24, 22, { align: 'right' })
+  doc.setFontSize(15)
+  doc.setTextColor(...NAVY)
+  doc.text(title, pageWidth - M, 46, { align: 'right' })
   doc.setFont('helvetica', 'normal')
   doc.setFontSize(8.5)
-  doc.text(`Generated ${new Date().toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })}`, pageWidth - 24, 38, { align: 'right' })
+  doc.setTextColor(...MUTED)
+  doc.text(`Generated on ${generated}`, pageWidth - M, 62, { align: 'right' })
+  doc.setDrawColor(...NAVY)
+  doc.setLineWidth(1.5)
+  doc.line(M, 86, pageWidth - M, 86)
 
-  doc.setTextColor(51, 65, 85)
-  doc.setFontSize(9)
-  let y = 72
-  details.forEach((line) => {
-    doc.text(line, 24, y)
-    y += 13
-  })
+  // ---- Filter summary (label / value pairs in a light box)
+  let y = 100
+  const pairs = [...filters, ['Records', String(rows.length)]].filter(([, v]) => v !== undefined && v !== null && v !== '')
+  if (pairs.length) {
+    const cols = Math.min(pairs.length, 5)
+    const colW = (pageWidth - 2 * M - 24) / cols
+    const rowsNeeded = Math.ceil(pairs.length / cols)
+    const boxH = 16 + rowsNeeded * 30
+    doc.setFillColor(247, 249, 251)
+    doc.setDrawColor(...LINE)
+    doc.setLineWidth(0.6)
+    doc.roundedRect(M, y, pageWidth - 2 * M, boxH, 4, 4, 'FD')
+    pairs.forEach(([label, value], i) => {
+      const cx = M + 12 + (i % cols) * colW
+      const cy = y + 20 + Math.floor(i / cols) * 30
+      doc.setFont('helvetica', 'normal')
+      doc.setFontSize(7.5)
+      doc.setTextColor(...MUTED)
+      doc.text(String(label).toUpperCase(), cx, cy)
+      doc.setFont('helvetica', 'bold')
+      doc.setFontSize(9.5)
+      doc.setTextColor(...INK)
+      doc.text(doc.splitTextToSize(String(value), colW - 10)[0], cx, cy + 13)
+    })
+    y += boxH + 16
+  }
 
+  // ---- Table
   autoTable(doc, {
-    startY: y + 4,
+    startY: y,
     head: [columns.map((c) => c.label)],
-    body: rows.length ? rows.map((r) => columns.map((c) => cellText(r[c.key]))) : [[{ content: 'No records for these filters.', colSpan: columns.length }]],
-    styles: { fontSize: 7.5, cellPadding: 4, overflow: 'linebreak', textColor: [30, 41, 59] },
-    headStyles: { fillColor: [35, 64, 96], textColor: 255, fontStyle: 'bold' },
-    alternateRowStyles: { fillColor: [247, 249, 251] },
-    margin: { left: 24, right: 24 },
-    didDrawPage: () => {
-      const pageHeight = doc.internal.pageSize.getHeight()
+    body: rows.length
+      ? rows.map((r) => columns.map((c) => cellText(r[c.key]) || '—'))
+      : [[{ content: 'No records for the selected filters.', colSpan: columns.length, styles: { halign: 'center', textColor: MUTED, fontStyle: 'italic' } }]],
+    theme: 'grid',
+    styles: { font: 'helvetica', fontSize: 8.5, cellPadding: { top: 6, right: 6, bottom: 6, left: 6 }, overflow: 'linebreak', textColor: INK, lineColor: LINE, lineWidth: 0.5, valign: 'middle' },
+    headStyles: { fillColor: NAVY, textColor: 255, fontStyle: 'bold', fontSize: 8.5, lineColor: NAVY },
+    alternateRowStyles: { fillColor: [248, 250, 252] },
+    margin: { left: M, right: M, top: 64, bottom: 44 },
+    didDrawPage: (data) => {
+      // Compact header on continuation pages
+      if (data.pageNumber > 1) {
+        const w = drawLogo(M, 20, 26)
+        doc.setFont('helvetica', 'bold')
+        doc.setFontSize(10)
+        doc.setTextColor(...INK)
+        doc.text(COLLEGE, M + (w ? w + 8 : 0), 37)
+        doc.setFont('helvetica', 'normal')
+        doc.setFontSize(9)
+        doc.setTextColor(...NAVY)
+        doc.text(title, pageWidth - M, 37, { align: 'right' })
+        doc.setDrawColor(...LINE)
+        doc.setLineWidth(0.6)
+        doc.line(M, 52, pageWidth - M, 52)
+      }
+      // Footer
+      doc.setDrawColor(...LINE)
+      doc.setLineWidth(0.6)
+      doc.line(M, pageHeight - 32, pageWidth - M, pageHeight - 32)
+      doc.setFont('helvetica', 'normal')
       doc.setFontSize(8)
-      doc.setTextColor(100, 116, 139)
-      doc.text(`Page ${doc.getNumberOfPages()}`, pageWidth - 24, pageHeight - 14, { align: 'right' })
-      doc.text(COLLEGE, 24, pageHeight - 14)
+      doc.setTextColor(...MUTED)
+      doc.text(`${COLLEGE} · Auditorium Booking System`, M, pageHeight - 18)
+      doc.text(`Page ${data.pageNumber} of ${totalPagesAlias}`, pageWidth - M, pageHeight - 18, { align: 'right' })
     },
   })
+  if (typeof doc.putTotalPages === 'function') doc.putTotalPages(totalPagesAlias)
 
   if (previewWindow) {
     // Preview: show the PDF in the tab opened by the click (opened synchronously so pop-up blockers allow it)
@@ -108,7 +204,7 @@ function cellXml(ref, value, style = 0) {
   return `<c r="${ref}" t="inlineStr"${s}><is><t xml:space="preserve">${text}</t></is></c>`
 }
 
-export async function downloadTableXlsx({ title, details = [], columns, rows, fileName, sheetName = 'Report' }) {
+export async function downloadTableXlsx({ title, filters = [], columns, rows, fileName, sheetName = 'Report' }) {
   const { zipSync, strToU8 } = await import('fflate')
   const lines = []
   let r = 1
@@ -117,7 +213,7 @@ export async function downloadTableXlsx({ title, details = [], columns, rows, fi
     r += 1
   }
   pushRow([cellXml(`A${r}`, `${COLLEGE} — ${title}`, 1)])
-  details.forEach((d) => pushRow([cellXml(`A${r}`, d)]))
+  ;[...filters, ['Records', rows.length]].forEach(([label, value]) => pushRow([cellXml(`A${r}`, label), cellXml(`B${r}`, value)]))
   pushRow([])
   const headerRow = r
   pushRow(columns.map((c, i) => cellXml(`${columnLetter(i)}${r}`, c.label, 2)))

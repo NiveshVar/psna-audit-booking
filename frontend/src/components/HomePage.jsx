@@ -7,7 +7,6 @@ import {
   ArrowRight,
   Building2,
   ShieldCheck,
-  UserCheck,
   ChevronRight,
   Settings,
 } from 'lucide-react'
@@ -59,10 +58,10 @@ export default function HomePage() {
 
               <div className="space-y-2">
                 <h1 className="text-2xl sm:text-4xl lg:text-[40px] font-bold text-white tracking-tight leading-[1.14]">
-                  Auditorium Reservations &amp; Institutional Clearances
+                  Book a hall for your department
                 </h1>
                 <p className="text-sm sm:text-[15px] text-slate-200/90 leading-relaxed max-w-xl">
-                  Reserve campus auditoriums, check live slot availability, and track approvals across department and administrative offices.
+                  Check which dates are free, request a hall with the signed letter, and follow the Dean's decision.
                 </p>
               </div>
 
@@ -99,24 +98,24 @@ export default function HomePage() {
                 <p className="text-lg sm:text-xl font-bold text-white tabular-nums leading-none">
                   {venues.length}
                 </p>
-                <p className="mt-1 text-[10px] font-semibold text-slate-200 uppercase tracking-wider">
-                  Active Auditoriums
+                <p className="mt-1 text-xs font-medium text-slate-200">
+                  Halls
                 </p>
               </div>
               <div className="rounded-xl bg-white/10 border border-white/15 px-3.5 py-2.5">
                 <p className="text-lg sm:text-xl font-bold text-white tabular-nums leading-none">
                   {totalSeats.toLocaleString()}
                 </p>
-                <p className="mt-1 text-[10px] font-semibold text-slate-200 uppercase tracking-wider">
-                  Total Seating
+                <p className="mt-1 text-xs font-medium text-slate-200">
+                  Seats in total
                 </p>
               </div>
               <div className="rounded-xl bg-white/10 border border-white/15 px-3.5 py-2.5">
                 <p className="text-lg sm:text-xl font-bold text-white tabular-nums leading-none">
-                  4-Stage
+                  3 steps
                 </p>
-                <p className="mt-1 text-[10px] font-semibold text-slate-200 uppercase tracking-wider">
-                  Sanction Workflow
+                <p className="mt-1 text-xs font-medium text-slate-200">
+                  To a confirmed booking
                 </p>
               </div>
             </div>
@@ -224,17 +223,6 @@ export default function HomePage() {
                     ))}
                   </div>
 
-                  {hall.controller && (
-                    <div className="rounded-xl bg-[#F8FAFC] border border-[#EDF2F7] px-3 py-2 flex items-center justify-between text-[11px]">
-                      <span className="text-[#475569] font-medium flex items-center gap-1.5">
-                        <UserCheck className="w-3.5 h-3.5 text-[#234060]" />
-                        Hall In-Charge
-                      </span>
-                      <span className="font-semibold text-[#0F172A] truncate max-w-[160px]">
-                        {hall.controller.name}
-                      </span>
-                    </div>
-                  )}
 
                   <div className="pt-3 border-t border-[#EDF2F7] flex items-center justify-end">
                     <Link

@@ -172,9 +172,11 @@ const createBookingRequest = async (req, res) => {
 
     const capacity = audRes.rows[0].capacity;
     const resolvedAuditoriumName = audRes.rows[0].name;
-    const count = parseInt(participant_count, 10);
+    // Participant count is optional (halls are chosen by capacity); checked only when one is given
+    const parsedCount = parseInt(participant_count, 10);
+    const count = Number.isInteger(parsedCount) && parsedCount > 0 ? parsedCount : null;
 
-    if (count > capacity) {
+    if (count !== null && count > capacity) {
       await client.query('ROLLBACK');
       return res.status(400).json({
         success: false,

@@ -151,7 +151,7 @@ export default function ProfilePage() {
     const cleanPhone = profilePhoneInput.trim()
 
     if (!cleanEmail || !cleanEmail.includes('@')) {
-      setProfileStatusMsg({ type: 'error', text: 'Please enter a valid institutional email address.' })
+      setProfileStatusMsg({ type: 'error', text: 'Please enter a valid email address.' })
       return
     }
 
@@ -701,12 +701,10 @@ export default function ProfilePage() {
 
   const headerConfig = isHallAdmin
     ? {
-        eyebrow: 'Hall Admin',
         title: 'Hall Operations',
         description: 'Assign technicians to confirmed bookings and report no-shows.',
       }
     : {
-        eyebrow: 'Department',
         title: formatDepartmentLabel(currentUser.department),
         description: 'Your booking requests and their progress.',
       }
@@ -738,28 +736,26 @@ export default function ProfilePage() {
         )}
 
         <div>
-          <label className="block text-[10px] font-bold uppercase tracking-wider text-[#475569] mb-1">
+          <label className="block text-[13px] font-medium text-[#475569] mb-1">
             Department Email *
           </label>
           <input
             type="email"
             value={profileEmailInput}
             onChange={(e) => setProfileEmailInput(e.target.value)}
-            placeholder="e.g. hod.it@college.edu"
             className="w-full h-9.5 rounded-xl border border-[#DCE3EC] bg-white px-3 text-xs font-mono text-[#0F172A] outline-none focus:border-[#234060] focus:ring-2 focus:ring-[#234060]/12"
             required
           />
         </div>
 
         <div>
-          <label className="block text-[10px] font-bold uppercase tracking-wider text-[#475569] mb-1">
+          <label className="block text-[13px] font-medium text-[#475569] mb-1">
             Mobile / Phone Number
           </label>
           <input
             type="tel"
             value={profilePhoneInput}
             onChange={(e) => setProfilePhoneInput(e.target.value)}
-            placeholder="Enter 10-digit mobile number"
             className="w-full h-9.5 rounded-xl border border-[#DCE3EC] bg-white px-3 text-xs font-mono text-[#0F172A] outline-none focus:border-[#234060] focus:ring-2 focus:ring-[#234060]/12"
           />
         </div>
@@ -796,14 +792,13 @@ export default function ProfilePage() {
         )}
 
         <div>
-          <label className="block text-[10px] font-bold uppercase tracking-wider text-[#475569] mb-1">
+          <label className="block text-[13px] font-medium text-[#475569] mb-1">
             Current Password *
           </label>
           <input
             type="password"
             value={currentPasswordInput}
             onChange={(e) => setCurrentPasswordInput(e.target.value)}
-            placeholder="Enter current password"
             className="w-full h-9.5 rounded-xl border border-[#DCE3EC] bg-white px-3 text-xs font-mono text-[#0F172A] outline-none focus:border-[#234060] focus:ring-2 focus:ring-[#234060]/12"
             required
           />
@@ -811,27 +806,25 @@ export default function ProfilePage() {
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div>
-            <label className="block text-[10px] font-bold uppercase tracking-wider text-[#475569] mb-1">
+            <label className="block text-[13px] font-medium text-[#475569] mb-1">
               New Password *
             </label>
             <input
               type="password"
               value={newPasswordInput}
               onChange={(e) => setNewPasswordInput(e.target.value)}
-              placeholder="Minimum 8 characters"
               className="w-full h-9.5 rounded-xl border border-[#DCE3EC] bg-white px-3 text-xs font-mono text-[#0F172A] outline-none focus:border-[#234060] focus:ring-2 focus:ring-[#234060]/12"
               required
             />
           </div>
           <div>
-            <label className="block text-[10px] font-bold uppercase tracking-wider text-[#475569] mb-1">
+            <label className="block text-[13px] font-medium text-[#475569] mb-1">
               Confirm New Password *
             </label>
             <input
               type="password"
               value={confirmPasswordInput}
               onChange={(e) => setConfirmPasswordInput(e.target.value)}
-              placeholder="Re-enter new password"
               className="w-full h-9.5 rounded-xl border border-[#DCE3EC] bg-white px-3 text-xs font-mono text-[#0F172A] outline-none focus:border-[#234060] focus:ring-2 focus:ring-[#234060]/12"
               required
             />
@@ -854,7 +847,6 @@ export default function ProfilePage() {
       <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8 pb-24 space-y-6">
         {/* Slim Role-Focused Workspace Header */}
         <PageHeader
-          eyebrow={headerConfig.eyebrow}
           title={headerConfig.title}
           description={headerConfig.description}
           actions={
@@ -892,39 +884,7 @@ export default function ProfilePage() {
         />
 
         {/* Role-Specific KPI Strip */}
-        {isPrincipal ? (
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
-            <MetricCard
-              accent
-              label="Pending Sanction"
-              value={pendingRequestsForUser.length}
-              helper="Awaiting your decision"
-              icon={Clock}
-              onClick={() => handleTabChange('pending')}
-            />
-            <MetricCard
-              label="Sanctioned"
-              value={principalApprovedList.length}
-              helper="Forwarded to Dean"
-              icon={CheckCircle2}
-              onClick={() => handleTabChange('reviewed')}
-            />
-            <MetricCard
-              label="Rejected"
-              value={principalRejectedList.length}
-              helper="Declined at Principal stage"
-              icon={XCircle}
-              onClick={() => handleTabChange('reviewed')}
-            />
-            <MetricCard
-              label="Total Requests"
-              value={totalCount}
-              helper="All campus submissions"
-              icon={FileText}
-              onClick={() => handleTabChange('all')}
-            />
-          </div>
-        ) : isHallAdmin ? (
+        {isHallAdmin ? (
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
             <MetricCard
               accent
@@ -969,7 +929,7 @@ export default function ProfilePage() {
             <MetricCard
               label="In Approval"
               value={hodPendingCount}
-              helper="Awaiting clearance"
+              helper="Awaiting the Dean"
               icon={Clock}
               onClick={() => handleTabChange('pending')}
             />
@@ -1244,6 +1204,7 @@ export default function ProfilePage() {
                               </span>
                             </p>
                           </div>
+                          {req.expectedParticipants ? (
                           <div className="min-w-0">
                             <p className="text-[#64748B] text-[10px] uppercase font-bold tracking-wider">
                               Attendees
@@ -1253,6 +1214,7 @@ export default function ProfilePage() {
                               <span>{req.expectedParticipants} expected</span>
                             </p>
                           </div>
+                          ) : null}
                         </div>
 
                         {/* Purpose */}
@@ -1354,7 +1316,6 @@ export default function ProfilePage() {
                                       )}
                                       <input
                                         type="text"
-                                        placeholder="Technician Name"
                                         value={tech.name}
                                         onChange={(e) => {
                                           const val = e.target.value
@@ -1387,7 +1348,6 @@ export default function ProfilePage() {
                                     <div className="w-full md:w-40">
                                       <input
                                         type="text"
-                                        placeholder="Phone number"
                                         value={tech.phone}
                                         onChange={(e) =>
                                           updateTechRow(req.id, idx, 'phone', e.target.value)
@@ -1444,7 +1404,6 @@ export default function ProfilePage() {
                                 <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
                                   <input
                                     type="text"
-                                    placeholder="Note for the technicians (optional)"
                                     value={remarksInput[req.id] || ''}
                                     onChange={(e) => handleRemarkChange(req.id, e.target.value)}
                                     className="w-full sm:flex-1 h-10.5 sm:h-10 rounded-xl border border-[#DCE3EC] bg-white px-3.5 text-xs text-[#0F172A] outline-none focus:border-[#234060]"
@@ -1518,7 +1477,7 @@ export default function ProfilePage() {
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div>
                 <h2 className="text-base sm:text-lg font-bold text-[#0F172A] tracking-tight">
-                  Master Campus Request Registry
+                  All bookings
                 </h2>
                 <p className="text-xs text-[#475569]">
                   Complete log of submitted booking requests across all academic departments.
@@ -1854,6 +1813,7 @@ export default function ProfilePage() {
                       {slot.end})
                     </strong>
                   </div>
+                  {selectedRequestDetails.expectedParticipants ? (
                   <div>
                     <span className="text-[#64748B] block text-[10px] uppercase font-bold tracking-wider">
                       Expected Participants
@@ -1862,6 +1822,7 @@ export default function ProfilePage() {
                       {selectedRequestDetails.expectedParticipants} attendees
                     </strong>
                   </div>
+                  ) : null}
                   <div>
                     <span className="text-[#64748B] block text-[10px] uppercase font-bold tracking-wider">
                       Booking Raised By
@@ -1976,7 +1937,7 @@ export default function ProfilePage() {
                   <div className="pt-2 border-t border-[#E2E8F0] space-y-2">
                     <label
                       htmlFor="modal-decision-remarks"
-                      className="text-[#475569] block text-[10px] uppercase font-bold tracking-wider"
+                      className="text-[#475569] block text-[13px] font-medium"
                     >
                       {isModalActionablePrincipal
                         ? 'Principal Decision Remarks'
@@ -1995,11 +1956,6 @@ export default function ProfilePage() {
                           setModalRejectError('')
                         }
                       }}
-                      placeholder={
-                        canApproveInModal
-                          ? 'Enter remarks (optional for approval, required to reject)...'
-                          : 'Enter rejection reason (required to reject)...'
-                      }
                       className={`w-full p-3 rounded-xl border ${
                         modalRejectError
                           ? 'border-red-500 focus:border-red-500 ring-2 ring-red-500/15'

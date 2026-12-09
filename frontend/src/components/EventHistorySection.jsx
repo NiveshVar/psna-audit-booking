@@ -48,10 +48,7 @@ export default function EventHistorySection({ requests = [] }) {
     if (req.allocatedWorkerName) {
       return `${req.allocatedWorkerName}${req.allocatedWorkerPhone ? ` (${req.allocatedWorkerPhone})` : ''}`
     }
-    if (req.controller?.name) {
-      return `${req.controller.name} (Hall Admin / Tech Team)`
-    }
-    return 'Technical Duty Team'
+    return 'Not assigned yet'
   }
 
   const filteredHistory = requests.filter((req) => {
@@ -131,14 +128,14 @@ export default function EventHistorySection({ requests = [] }) {
       <Card className="p-4 sm:p-5 space-y-3">
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3 items-end">
           <div className="sm:col-span-2">
-            <label className="text-[10px] uppercase font-bold tracking-wider text-[#475569] block mb-1.5">
+            <label className="text-[13px] font-medium text-[#475569] block mb-1.5">
               Search Events
             </label>
             <div className="relative">
               <Search className="w-3.5 h-3.5 text-[#64748B] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
                 type="text"
-                placeholder="Event, department, staff, hall, ID..."
+                aria-label="Search event, department, staff or hall"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 className="w-full h-9.5 rounded-xl border border-[#DCE3EC] bg-white pl-9 pr-3 text-xs text-[#0F172A] placeholder:text-[#94A3B8] outline-none focus:border-[#234060] focus:ring-2 focus:ring-[#234060]/12 transition-all"
@@ -147,7 +144,7 @@ export default function EventHistorySection({ requests = [] }) {
           </div>
 
           <div>
-            <label className="text-[10px] uppercase font-bold tracking-wider text-[#475569] block mb-1.5">
+            <label className="text-[13px] font-medium text-[#475569] block mb-1.5">
               Department
             </label>
             <select
@@ -165,7 +162,7 @@ export default function EventHistorySection({ requests = [] }) {
           </div>
 
           <div>
-            <label className="text-[10px] uppercase font-bold tracking-wider text-[#475569] block mb-1.5">
+            <label className="text-[13px] font-medium text-[#475569] block mb-1.5">
               Status
             </label>
             <select
@@ -188,7 +185,6 @@ export default function EventHistorySection({ requests = [] }) {
               value={startDate}
               maxDate={endDate || undefined}
               onChange={(dateStr) => setStartDate(dateStr)}
-              placeholder="Start date..."
               showPresets={true}
               showFooter={true}
               align="auto"
@@ -201,7 +197,6 @@ export default function EventHistorySection({ requests = [] }) {
               value={endDate}
               minDate={startDate || undefined}
               onChange={(dateStr) => setEndDate(dateStr)}
-              placeholder="End date..."
               showPresets={true}
               showFooter={true}
               align="right"

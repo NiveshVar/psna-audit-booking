@@ -194,7 +194,6 @@ export default function TechnicianDashboard() {
 
       <main className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 pt-6 sm:pt-8 space-y-6">
         <PageHeader
-          eyebrow="Technician"
           title="My Assignments"
           description="Events the Hall Admin has assigned to you."
           actions={
@@ -271,7 +270,9 @@ export default function TechnicianDashboard() {
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-sm text-[#334155]">
                       <span className="inline-flex items-center gap-2"><MapPin className="w-4 h-4 text-[#64748B]" />{a.auditorium_name}</span>
                       <span className="inline-flex items-center gap-2"><Clock className="w-4 h-4 text-[#64748B]" />{formatTime12h(a.start_time)} – {formatTime12h(a.end_time)}</span>
-                      <span className="inline-flex items-center gap-2"><Users className="w-4 h-4 text-[#64748B]" />{a.participant_count} participants</span>
+                      {a.participant_count ? (
+                        <span className="inline-flex items-center gap-2"><Users className="w-4 h-4 text-[#64748B]" />{a.participant_count} participants</span>
+                      ) : null}
                       {a.booking_staff_name && (
                         <span className="inline-flex items-center gap-2">
                           <Phone className="w-4 h-4 text-[#64748B]" />
@@ -320,7 +321,6 @@ export default function TechnicianDashboard() {
             rows={3}
             value={reportRemarks}
             onChange={(e) => setReportRemarks(e.target.value)}
-            placeholder="e.g. Hall was ready at 9:00, nobody arrived by 10:00"
             className="w-full rounded-lg border border-[#CBD5E1] px-3 py-2 text-sm outline-none focus:border-[#234060] focus:ring-2 focus:ring-[#234060]/15"
           />
         </div>

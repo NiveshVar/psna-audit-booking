@@ -1000,7 +1000,7 @@ export default function DatePicker({
   return (
     <div ref={containerRef} className={`relative inline-block w-full ${className}`}>
       {label && (
-        <label htmlFor={inputId} className="block text-[10px] font-semibold text-slate-500 uppercase tracking-wider mb-1">
+        <label htmlFor={inputId} className="block text-[13px] font-semibold text-slate-500 mb-1">
           {label}
         </label>
       )}
