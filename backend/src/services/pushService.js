@@ -4,6 +4,20 @@ require('dotenv').config();
 
 let customPushSenderForTest = null;
 let outboxWorkerTimer = null;
+
+// The retry worker only polls the database while people are using the app, so a
+// hosted database (Neon) can sleep at night and stay within its free monthly hours.
+// New notifications never wait for the worker: they are sent right after each commit.
+const WORKER_IDLE_AFTER_MS = 10 * 60 * 1000;
+let lastActivityAt = Date.now();
+
+function noteActivity() {
+  lastActivityAt = Date.now();
+}
+
+function isAppIdle() {
+  return Date.now() - lastActivityAt > WORKER_IDLE_AFTER_MS;
+}
 let isProcessingBatch = false;
 
 function getVapidConfig() {
@@ -270,6 +284,7 @@ function startPushOutboxWorker(intervalMs = 15000) {
     processPushOutboxBatch({ limit: 25 }).catch(() => {});
   });
   outboxWorkerTimer = setInterval(() => {
+    if (isAppIdle()) return; // nobody is using the app: let the database sleep
     processPushOutboxBatch({ limit: 25 }).catch((err) => {
       console.warn('⚠️ [Push Outbox Worker] Retry batch warning:', err.message);
     });
@@ -297,4 +312,6 @@ module.exports = {
   flushOutboxAfterCommit,
   startPushOutboxWorker,
   stopPushOutboxWorker,
+  noteActivity,
+  isAppIdle,
 };

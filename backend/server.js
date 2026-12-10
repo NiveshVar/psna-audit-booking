@@ -18,7 +18,7 @@ const technicianRoutes = require('./src/routes/technicianRoutes');
 const oversightRoutes = require('./src/routes/oversightRoutes');
 const publicRoutes = require('./src/routes/publicRoutes');
 const exportRoutes = require('./src/routes/exportRoutes');
-const { startPushOutboxWorker } = require('./src/services/pushService');
+const { startPushOutboxWorker, noteActivity } = require('./src/services/pushService');
 const { createCorsOptions, assertSecurityConfig } = require('./src/config/security');
 
 const app = express();
@@ -45,6 +45,13 @@ app.use(express.urlencoded({ extended: true }));
 
 // Serve Uploaded Event Posters Statically
 app.use('/uploads', express.static(path.join(__dirname, 'uploads')));
+
+// Real use of the app keeps the notification retry worker running; uptime pings to
+// /api/health do not, so the database can sleep when nobody is using the app
+app.use('/api', (req, res, next) => {
+  if (req.path !== '/health') noteActivity();
+  next();
+});
 
 // API Routes
 app.use('/api/auth', authRoutes);
