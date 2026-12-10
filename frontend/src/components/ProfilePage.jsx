@@ -6,6 +6,7 @@ import ReportsPanel from './ReportsPanel'
 import NoShowReporter from './NoShowReporter'
 import DownloadsPanel from './DownloadsPanel'
 import BackupPanel from './BackupPanel'
+import { LetterButton } from './ui/letter-button'
 import { useBooking } from '../context/BookingContext'
 import api from '../services/api'
 import { REQUEST_STATUS } from '../data/mockData'
@@ -1141,6 +1142,8 @@ export default function ProfilePage() {
                           <div className="flex flex-wrap items-center gap-2 shrink-0 pt-1 sm:pt-0">
                             <div className="hidden sm:block">{renderStatusPill(req)}</div>
 
+                            {req.hasLetter && <LetterButton request={req} variant="button" />}
+
                             {req.posterUrl && (
                               <a
                                 href={req.posterUrl}
@@ -1881,6 +1884,27 @@ export default function ProfilePage() {
                 </div>
 
                 <div>
+                  <span className="text-[#475569] block text-[10px] uppercase font-bold tracking-wider mb-1">
+                    Signed Letter
+                  </span>
+                  {selectedRequestDetails.hasLetter ? (
+                    <div className="p-3 rounded-xl bg-[#F7F9FB] border border-[#E2E8F0] flex items-center justify-between gap-3">
+                      <div className="min-w-0">
+                        <p className="text-sm font-semibold text-[#0F172A] truncate">
+                          {selectedRequestDetails.letterFilename || 'Permission letter'}
+                        </p>
+                        <p className="text-[11px] text-[#64748B]">Signed by the Principal, uploaded with this request</p>
+                      </div>
+                      <LetterButton request={selectedRequestDetails} variant="button" />
+                    </div>
+                  ) : (
+                    <div className="p-3 rounded-xl bg-[#F7F9FB] border border-[#E2E8F0] text-xs text-[#64748B] italic">
+                      No letter was attached to this request.
+                    </div>
+                  )}
+                </div>
+
+                <div>
                   <div className="flex items-center justify-between mb-1">
                     <span className="text-[#475569] text-[10px] uppercase font-bold tracking-wider">
                       Event Poster
@@ -1916,33 +1940,20 @@ export default function ProfilePage() {
 
                 <div>
                   <span className="text-[#475569] block text-[10px] uppercase font-bold tracking-wider mb-1.5">
-                    Approval Remarks Log
+                    Dean's Decision
                   </span>
-                  <div className="space-y-1.5">
-                    <div className="p-2.5 rounded-xl bg-[#F7F9FB] text-[11px] flex justify-between gap-2 border border-[#E2E8F0]">
-                      <span className="font-semibold text-[#0F172A] shrink-0">
-                        Principal ({selectedRequestDetails.principalApproval?.status})
-                      </span>
-                      <span className="text-[#475569] text-right">
-                        {selectedRequestDetails.principalApproval?.remarks || '—'}
-                      </span>
-                    </div>
-                    <div className="p-2.5 rounded-xl bg-[#F7F9FB] text-[11px] flex justify-between gap-2 border border-[#E2E8F0]">
-                      <span className="font-semibold text-[#0F172A] shrink-0">
-                        Dean ({selectedRequestDetails.deanApproval?.status})
-                      </span>
-                      <span className="text-[#475569] text-right">
-                        {selectedRequestDetails.deanApproval?.remarks || '—'}
-                      </span>
-                    </div>
-                    <div className="p-2.5 rounded-xl bg-[#F7F9FB] text-[11px] flex justify-between gap-2 border border-[#E2E8F0]">
-                      <span className="font-semibold text-[#0F172A] shrink-0">
-                        Hall Admin ({selectedRequestDetails.auditoriumHeadApproval?.status})
-                      </span>
-                      <span className="text-[#475569] text-right">
-                        {selectedRequestDetails.auditoriumHeadApproval?.remarks || '—'}
-                      </span>
-                    </div>
+                  <div className="p-2.5 rounded-xl bg-[#F7F9FB] text-[11px] flex justify-between gap-2 border border-[#E2E8F0]">
+                    <span className="font-semibold text-[#0F172A] shrink-0">
+                      {(() => {
+                        const dean = String(selectedRequestDetails.deanApproval?.status || 'PENDING').toUpperCase()
+                        const overall = `${selectedRequestDetails.rawStatus || ''} ${selectedRequestDetails.overallStatus || ''}`
+                        if (dean === 'PENDING' && /CANCEL|WITHDRAW/i.test(overall)) return 'Withdrawn before a decision'
+                        return { PENDING: 'Awaiting decision', APPROVED: 'Approved', REJECTED: 'Rejected' }[dean] || dean
+                      })()}
+                    </span>
+                    <span className="text-[#475569] text-right">
+                      {selectedRequestDetails.deanApproval?.remarks || '—'}
+                    </span>
                   </div>
                 </div>
 
