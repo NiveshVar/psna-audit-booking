@@ -107,6 +107,22 @@ Not required. Steps 1–4 (backend + frontend) are all you need to run the app o
 
 The link changes every time you start the tunnel. No config changes are needed: the frontend and backend already accept any `*.trycloudflare.com` address.
 
+## Deploy for free (Render + Neon)
+
+One Render web service runs the API **and** serves the built frontend, so the whole app is on one address. The database is Neon's free PostgreSQL (Render's free database is deleted after 30 days). Posters, letters and hall photos are stored in PostgreSQL, so no extra file storage is needed.
+
+1. **Database:** create a free project at neon.tech and copy its connection string (`postgresql://...?sslmode=require`).
+2. **Copy your data (optional):** to keep your current users and bookings, from a machine with PostgreSQL tools:
+   ```bash
+   pg_dump --no-owner --no-acl -d auditorium_db -f backup.sql
+   psql "<neon connection string>" -f backup.sql
+   ```
+   To start empty instead, run `DATABASE_URL="<neon connection string>" npm run db:init` in `backend`, then `npm run admin:reset -- <email> <password>`.
+3. **App:** on render.com choose **New → Blueprint**, pick this GitHub repo; it reads `render.yaml`. Fill in the secrets it asks for: `DATABASE_URL`, `SMTP_USER`, `SMTP_PASS` (Gmail app password), `EMAIL_FROM`, `VAPID_SUBJECT`, `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`. `JWT_SECRET` is generated for you.
+4. Open `https://<service-name>.onrender.com`. Every push to `main` redeploys automatically.
+
+Free-tier notes: the service sleeps after about 15 minutes without visitors, so the first visit then takes 30–60 seconds (a free pinger such as UptimeRobot hitting `/api/health` every 10 minutes keeps it awake). If emails do not arrive, the host may block SMTP ports; switch to an HTTP email service such as Brevo.
+
 ## Project structure
 
 ```

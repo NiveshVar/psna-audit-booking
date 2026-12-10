@@ -71,6 +71,31 @@ app.get('/api/health', (req, res) => {
   });
 });
 
+// Serve the built frontend from the same address (one service for hosting)
+const fs = require('fs');
+const frontendDist = path.join(__dirname, '..', 'frontend', 'dist');
+if (fs.existsSync(path.join(frontendDist, 'index.html'))) {
+  app.use(
+    express.static(frontendDist, {
+      index: false,
+      setHeaders(res, filePath) {
+        const name = path.basename(filePath);
+        if (filePath.includes(`${path.sep}assets${path.sep}`)) {
+          res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+        } else if (name === 'sw.js' || name.endsWith('.html') || name.endsWith('.webmanifest')) {
+          res.setHeader('Cache-Control', 'no-cache');
+        }
+      },
+    })
+  );
+  // Page routes (/login, /booking, ...) all load the app shell
+  app.get(/^(?!\/api\/|\/uploads\/).*/, (req, res, next) => {
+    if (!req.accepts('html')) return next();
+    res.setHeader('Cache-Control', 'no-cache');
+    res.sendFile(path.join(frontendDist, 'index.html'));
+  });
+}
+
 // 404 Handler
 app.use((req, res, next) => {
   res.status(404).json({

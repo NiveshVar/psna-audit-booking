@@ -25,6 +25,10 @@ function getAllowedCorsOrigins() {
     .split(',')
     .map((s) => s.trim())
     .filter(Boolean);
+  // The app's own public address, so the bundled frontend can call the API
+  for (const own of [process.env.APP_URL, process.env.RENDER_EXTERNAL_URL]) {
+    if (own && own.trim()) configured.push(own.trim().replace(/\/+$/, ''));
+  }
 
   const isProd = String(process.env.NODE_ENV || '').toLowerCase() === 'production';
   if (isProd) {

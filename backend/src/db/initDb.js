@@ -3,9 +3,11 @@ const path = require('path');
 const bcrypt = require('bcryptjs');
 const { Client } = require('pg');
 const pool = require('../config/db');
+const { usesDatabaseUrl } = require('../config/dbConfig');
 
 // Create the target database if it does not exist yet (connects to the default 'postgres' DB)
 async function ensureDatabaseExists() {
+  if (usesDatabaseUrl()) return; // hosted database is created by the provider
   const dbName = process.env.DB_NAME || 'auditorium_db';
   const client = new Client({
     host: process.env.DB_HOST || 'localhost',
