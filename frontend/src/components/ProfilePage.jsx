@@ -5,6 +5,7 @@ import EventHistorySection from './EventHistorySection'
 import ReportsPanel from './ReportsPanel'
 import NoShowReporter from './NoShowReporter'
 import DownloadsPanel from './DownloadsPanel'
+import BackupPanel from './BackupPanel'
 import { useBooking } from '../context/BookingContext'
 import api from '../services/api'
 import { REQUEST_STATUS } from '../data/mockData'
@@ -45,6 +46,7 @@ import {
   Settings,
   Mail,
   Lock,
+  DatabaseBackup,
 } from 'lucide-react'
 import { Button, buttonVariantClass } from './ui/button'
 import { Card, CardContent } from './ui/card'
@@ -207,7 +209,7 @@ export default function ProfilePage() {
   const urlBooking = searchParams.get('booking')
 
   useEffect(() => {
-    const validTabs = ['pending', 'all', 'venues', 'history', 'settings', 'reports', 'downloads']
+    const validTabs = ['pending', 'all', 'venues', 'history', 'settings', 'reports', 'downloads', 'backup']
     if (urlTab && validTabs.includes(urlTab)) {
       if (urlTab === 'settings' && isHod) {
         setActiveTab('settings')
@@ -688,6 +690,15 @@ export default function ProfilePage() {
       label: 'Downloads',
       icon: Download,
     },
+    ...(isHallAdmin
+      ? [
+          {
+            value: 'backup',
+            label: 'Backup',
+            icon: DatabaseBackup,
+          },
+        ]
+      : []),
     ...(isHod
       ? [
           {
@@ -1704,6 +1715,8 @@ export default function ProfilePage() {
         )}
 
         {activeTab === 'downloads' && <DownloadsPanel />}
+
+        {activeTab === 'backup' && isHallAdmin && <BackupPanel />}
 
         {/* TAB 5: HOD Account & Password Settings */}
         {activeTab === 'settings' && isHod && (

@@ -13,6 +13,9 @@ dist-ssr/
 # Runtime uploads (user data)
 backend/uploads/*
 
+# Database backups (contain personal data)
+backend/backups/
+
 # Old duplicate frontend copy inside backend
 backend/frontend/
 

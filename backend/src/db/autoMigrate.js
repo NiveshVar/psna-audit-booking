@@ -438,6 +438,18 @@ async function autoMigrate() {
       ALTER TABLE auditoriums ADD COLUMN IF NOT EXISTS image_mimetype VARCHAR(100);
       -- Expected participants is no longer asked for on the booking form
       ALTER TABLE bookings ALTER COLUMN participant_count DROP NOT NULL;
+      -- Full backups taken by the Dean / Hall Admin (button) or the db:backup command; drives the 15-day reminder
+      CREATE TABLE IF NOT EXISTS backup_log (
+        id SERIAL PRIMARY KEY,
+        taken_by INT REFERENCES users(id) ON DELETE SET NULL,
+        taken_by_name VARCHAR(255),
+        taken_by_role VARCHAR(30),
+        source VARCHAR(20) NOT NULL DEFAULT 'app',
+        size_bytes BIGINT,
+        row_counts JSONB,
+        created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+      );
+      CREATE INDEX IF NOT EXISTS idx_backup_log_created ON backup_log (created_at DESC);
     `);
 
     // Requests caught mid-way in the retired Principal step now wait for the Dean,

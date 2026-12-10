@@ -18,6 +18,7 @@ const technicianRoutes = require('./src/routes/technicianRoutes');
 const oversightRoutes = require('./src/routes/oversightRoutes');
 const publicRoutes = require('./src/routes/publicRoutes');
 const exportRoutes = require('./src/routes/exportRoutes');
+const backupRoutes = require('./src/routes/backupRoutes');
 const { startPushOutboxWorker, noteActivity } = require('./src/services/pushService');
 const { createCorsOptions, assertSecurityConfig } = require('./src/config/security');
 
@@ -68,6 +69,7 @@ app.use('/api/technician', technicianRoutes);
 app.use('/api/oversight', oversightRoutes);
 app.use('/api/public', publicRoutes);
 app.use('/api/exports', exportRoutes);
+app.use('/api/backup', backupRoutes);
 
 // Health Check
 app.get('/api/health', (req, res) => {

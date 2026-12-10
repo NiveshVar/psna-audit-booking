@@ -425,7 +425,7 @@ const getScheduleCalendar = async (req, res) => {
     let query = `
       SELECT 
         b.id, b.booking_ref, b.auditorium_id, b.event_name, b.department,
-        b.event_date, b.end_date, b.start_time, b.end_time, b.duration_hours,
+        b.event_date, b.event_date AS end_date, b.start_time, b.end_time, b.duration_hours,
         b.period_slot, b.status,
         a.name as auditorium_name, a.location as auditorium_location, a.capacity as auditorium_capacity
       FROM bookings b

@@ -1,7 +1,7 @@
 import { useNavigate } from 'react-router-dom'
 import { useBooking } from '../context/BookingContext'
 import { DUMMY_USERS } from '../data/mockData'
-import { Clock, CheckCircle2, FileText, FileWarning, Download } from 'lucide-react'
+import { Clock, CheckCircle2, FileText, FileWarning, Download, DatabaseBackup } from 'lucide-react'
 import { PortalHeader } from './ui/app-shell'
 import NotificationBell from './NotificationBell'
 
@@ -51,6 +51,13 @@ export default function DeanNavbar({ activeSection, onSectionChange, pendingCoun
           icon: Download,
           active: activeSection === 'downloads',
           onClick: () => onSectionChange('downloads'),
+        },
+        {
+          key: 'backup',
+          label: 'Backup',
+          icon: DatabaseBackup,
+          active: activeSection === 'backup',
+          onClick: () => onSectionChange('backup'),
         },
       ]
     : []

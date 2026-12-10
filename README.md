@@ -123,6 +123,22 @@ One Render web service runs the API **and** serves the built frontend, so the wh
 
 Free-tier notes: the service sleeps after about 15 minutes without visitors, so the first visit then takes 30–60 seconds (a free pinger such as UptimeRobot hitting `/api/health` every 10 minutes keeps it awake). If emails do not arrive, the host may block SMTP ports; switch to an HTTP email service such as Brevo.
 
+## Backups
+
+A backup is one file holding **everything** (logins, bookings, signed letters, posters, hall photos, reports, notifications) from the start up to the moment it is taken. Each backup is complete on its own: the newest file is all you need.
+
+**In the app (Dean and Hall Admin):** open **Backup** and press **Download backup**. A reminder appears when no backup has been taken for 15 days. Keep the files on a secure college drive; they contain personal data.
+
+**From the project (whoever maintains the server):**
+```bash
+cd backend
+npm run db:backup                          # live database (NEON_URL in backend/.env) -> backend/backups/
+npm run db:backup -- --local               # local database
+npm run db:restore -- <file>               # REPLACES all data in the live database (asks you to type RESTORE)
+npm run db:restore -- <file> --local       # into the local database
+```
+`backend/backups/` is never committed. A restore runs in one transaction: a damaged or incomplete file is refused and nothing changes. Restoring into a brand-new empty database works too (the tables are created first). If the network refuses to look up the database address, the commands look it up through public DNS automatically.
+
 ## Project structure
 
 ```

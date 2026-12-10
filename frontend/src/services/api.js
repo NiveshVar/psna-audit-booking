@@ -387,6 +387,29 @@ export const api = {
   },
 
   // ----------------------------------------------------
+  // Full backup (Dean and Hall Admin)
+  // ----------------------------------------------------
+  backup: {
+    status: async (options = {}) => {
+      return request('/backup/status', options);
+    },
+    // Starts the download through a one-time link, so a large file streams straight to disk
+    download: async () => {
+      const res = await request('/backup/ticket', { method: 'POST' });
+      const ticket = res?.data?.ticket;
+      if (!ticket) throw new Error('Could not start the backup download.');
+      const a = document.createElement('a');
+      a.href = `${API_BASE}/backup/download?ticket=${encodeURIComponent(ticket)}`;
+      a.rel = 'noopener';
+      a.download = '';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      return true;
+    },
+  },
+
+  // ----------------------------------------------------
   // Technician
   // ----------------------------------------------------
   technician: {

@@ -21,6 +21,7 @@ import {
 import ReportsPanel from './ReportsPanel'
 import { LetterButton } from './ui/letter-button'
 import DownloadsPanel from './DownloadsPanel'
+import BackupPanel from './BackupPanel'
 import DeanNavbar from './DeanNavbar'
 import DeanRequestDetailsModal from './DeanRequestDetailsModal'
 import { Button } from './ui/button'
@@ -62,7 +63,7 @@ export default function DeanDashboard() {
   const urlBooking = searchParams.get('booking')
 
   useEffect(() => {
-    const validSections = ['pending', 'approved', 'rejected', 'all', 'venues', 'reports', 'downloads']
+    const validSections = ['pending', 'approved', 'rejected', 'all', 'venues', 'reports', 'downloads', 'backup']
     if (urlTab && validSections.includes(urlTab)) {
       setActiveSection(urlTab)
     }
@@ -236,6 +237,10 @@ export default function DeanDashboard() {
       value: 'downloads',
       label: 'Downloads',
     },
+    {
+      value: 'backup',
+      label: 'Backup',
+    },
   ]
 
   const renderDecisionTable = (list, emptyTitle, emptyDesc, remarkSource = 'dean') => {
@@ -383,7 +388,7 @@ export default function DeanDashboard() {
         <div className="flex flex-col 2xl:flex-row 2xl:items-center justify-between gap-3">
           <SegmentedTabs items={tabItems} value={activeSection} onChange={setActiveSection} />
 
-          {!['venues', 'reports', 'downloads'].includes(activeSection) && (
+          {!['venues', 'reports', 'downloads', 'backup'].includes(activeSection) && (
             <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 w-full 2xl:w-auto">
               <div className="relative flex-1 sm:w-60">
                 <Search className="w-3.5 h-3.5 text-[#64748B] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
@@ -415,6 +420,8 @@ export default function DeanDashboard() {
         {activeSection === 'reports' && <ReportsPanel audience="dean" />}
 
         {activeSection === 'downloads' && <DownloadsPanel />}
+
+        {activeSection === 'backup' && <BackupPanel />}
 
         {/* 1. Pending Dean Requests */}
         {activeSection === 'pending' && (

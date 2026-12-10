@@ -7,7 +7,9 @@
     "start": "node server.js",
     "dev": "nodemon server.js",
     "db:init": "node src/db/initDb.js",
-    "admin:reset": "node src/db/resetHallAdmin.js"
+    "admin:reset": "node src/db/resetHallAdmin.js",
+    "db:backup": "node src/db/backup.js",
+    "db:restore": "node src/db/restore.js"
   },
   "keywords": [
     "express",

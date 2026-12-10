@@ -16,6 +16,21 @@ function getConnectionConfig(overrides = {}) {
   const url = (process.env.DATABASE_URL || '').trim();
   if (url) {
     const wantSsl = String(process.env.DB_SSL || '').toLowerCase() !== 'false' && !isLocalHost(url);
+    const hostAddr = (process.env.DB_HOSTADDR || '').trim();
+    if (hostAddr) {
+      // Connect to a known IP address but still verify the certificate for the real host name
+      // (used by the backup/restore commands on networks whose DNS refuses the database host)
+      const u = new URL(url);
+      return {
+        host: hostAddr,
+        port: parseInt(u.port || '5432', 10),
+        user: decodeURIComponent(u.username),
+        password: decodeURIComponent(u.password),
+        database: decodeURIComponent(u.pathname.replace(/^\//, '')),
+        ssl: wantSsl ? { rejectUnauthorized: true, servername: u.hostname } : false,
+        ...overrides,
+      };
+    }
     return {
       connectionString: url,
       ssl: wantSsl ? { rejectUnauthorized: true } : false,

@@ -11,6 +11,7 @@ import OverallBookingPage from './components/OverallBookingPage'
 import OversightDashboard from './components/OversightDashboard'
 import TechnicianDashboard from './components/TechnicianDashboard'
 import PwaInstallPrompt from './components/PwaInstallPrompt'
+import BackupReminder from './components/BackupReminder'
 import PublicAvailabilityPage from './components/PublicAvailabilityPage'
 import { getHomeRouteForRole } from './utils/roleRoutes'
 
@@ -137,6 +138,7 @@ function App() {
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
       <PwaInstallPrompt />
+      <BackupReminder />
     </>
   )
 }
