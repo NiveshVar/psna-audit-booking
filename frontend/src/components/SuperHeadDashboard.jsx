@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback } from 'react'
+import { shrinkImage } from '../utils/shrinkImage'
 import { useNavigate } from 'react-router-dom'
 import { syncDepartmentsFromDb } from '../data/departments'
 import { syncStaffFromDb } from '../data/mockData'
@@ -300,10 +301,10 @@ export default function SuperHeadDashboard() {
     }
   }
 
-  const handleAudImageSelect = (audId, file) => {
-    if (!file) return
+  const handleAudImageSelect = async (audId, picked) => {
+    if (!picked) return
     const allowedTypes = ['image/jpeg', 'image/jpg', 'image/png', 'image/webp', 'image/gif']
-    if (!allowedTypes.includes(file.type.toLowerCase())) {
+    if (!allowedTypes.includes(picked.type.toLowerCase())) {
       setSelectedAudImages((prev) => ({
         ...prev,
         [audId]: {
@@ -313,6 +314,7 @@ export default function SuperHeadDashboard() {
       }))
       return
     }
+    const file = await shrinkImage(picked, { maxDimension: 1600 })
     if (file.size > 5 * 1024 * 1024) {
       setSelectedAudImages((prev) => ({
         ...prev,
@@ -2251,13 +2253,14 @@ export default function SuperHeadDashboard() {
                         id="new-aud-image"
                         type="file"
                         accept="image/jpeg,image/png,image/webp"
-                        onChange={(e) => {
-                          const f = e.target.files?.[0]
-                          if (!f) return
-                          if (!/^image\/(jpeg|png|webp)$/i.test(f.type)) {
+                        onChange={async (e) => {
+                          const picked = e.target.files?.[0]
+                          if (!picked) return
+                          if (!/^image\/(jpeg|png|webp)$/i.test(picked.type)) {
                             setFormError('The photo must be a JPG, PNG or WEBP image.')
                             return
                           }
+                          const f = await shrinkImage(picked, { maxDimension: 1600 })
                           if (f.size > 5 * 1024 * 1024) {
                             setFormError('The photo must be 5 MB or smaller.')
                             return
@@ -2271,7 +2274,7 @@ export default function SuperHeadDashboard() {
                       {formImageFile && formImageUrl && (
                         <img src={formImageUrl} alt="Selected auditorium photo" className="mt-2 h-28 w-full object-cover rounded-xl border border-[#E2E8F0]" />
                       )}
-                      <p className="text-[11px] text-[#64748B] mt-1">JPG, PNG or WEBP, up to 5 MB.</p>
+                      <p className="text-[11px] text-[#64748B] mt-1">JPG, PNG or WEBP.</p>
                     </div>
                   )}
                 </>

@@ -1,4 +1,5 @@
 import { useState, useMemo } from 'react'
+import { shrinkImage } from '../utils/shrinkImage'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import {
   Clock,
@@ -142,16 +143,18 @@ export default function BookingPage() {
     ? 'Management'
     : 'Principal'
 
-  const handleLetterChange = (e) => {
+  const handleLetterChange = async (e) => {
     setLetterError('')
-    const file = e.target.files?.[0]
+    const picked = e.target.files?.[0]
     e.target.value = ''
-    if (!file) return
-    const okType = /\.(pdf|jpe?g|png)$/i.test(file.name) && /^(application\/pdf|image\/(jpeg|png))$/i.test(file.type)
+    if (!picked) return
+    const okType = /\.(pdf|jpe?g|png)$/i.test(picked.name) && /^(application\/pdf|image\/(jpeg|png))$/i.test(picked.type)
     if (!okType) {
       setLetterError('Upload the letter as a PDF, JPG or PNG file.')
       return
     }
+    // Photos of the letter are made smaller (still clearly readable); PDFs are kept as they are
+    const file = await shrinkImage(picked)
     if (file.size > 5 * 1024 * 1024) {
       setLetterError('The letter must be 5 MB or smaller.')
       return
@@ -346,22 +349,23 @@ export default function BookingPage() {
   }
 
   // Poster Upload handling (strictly JPG, JPEG, PNG matching backend uploadMiddleware)
-  const handlePosterChange = (e) => {
+  const handlePosterChange = async (e) => {
     setPosterError('')
-    const file = e.target.files?.[0]
-    if (!file) return
+    const picked = e.target.files?.[0]
+    if (!picked) return
 
     const allowedTypes = ['image/jpeg', 'image/jpg', 'image/png']
-    const hasValidExt = /\.(jpe?g|png)$/i.test(file.name || '')
-    const mimeLower = (file.type || '').toLowerCase()
+    const hasValidExt = /\.(jpe?g|png)$/i.test(picked.name || '')
+    const mimeLower = (picked.type || '').toLowerCase()
     const hasValidMime = allowedTypes.includes(mimeLower)
 
     if (!hasValidExt || !hasValidMime) {
       e.target.value = ''
-      setPosterError('Only JPG, JPEG, and PNG images are allowed for event posters (max 5MB).')
+      setPosterError('Only JPG and PNG images are allowed for event posters.')
       return
     }
 
+    const file = await shrinkImage(picked)
     if (file.size > 5 * 1024 * 1024) {
       e.target.value = ''
       setPosterError('Poster image size must be less than 5MB.')
@@ -1058,7 +1062,7 @@ export default function BookingPage() {
                   <label className="text-[13px] font-medium text-[#0F172A]">
                     {isDepartment ? 'Signed permission letter *' : 'Permission letter (optional)'}
                   </label>
-                  <span className="text-[11px] text-[#475569]">PDF, JPG, PNG (max 5 MB)</span>
+                  <span className="text-[11px] text-[#475569]">PDF (up to 5 MB), JPG or PNG</span>
                 </div>
                 {letterError && <p className="text-xs text-red-600 font-semibold">{letterError}</p>}
                 {letterRawFile ? (
@@ -1115,7 +1119,7 @@ export default function BookingPage() {
                   <label className="text-[13px] font-medium text-[#0F172A]">
                     Event poster (optional)
                   </label>
-                  <span className="text-[11px] text-[#475569]">JPG, PNG (max 5 MB)</span>
+                  <span className="text-[11px] text-[#475569]">JPG or PNG</span>
                 </div>
 
                 {posterError && (
