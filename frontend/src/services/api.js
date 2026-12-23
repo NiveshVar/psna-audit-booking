@@ -102,7 +102,15 @@ async function request(endpoint, options = {}) {
     const data = await response.json().catch(() => ({}));
 
     if (!response.ok) {
-      if (response.status === 401 && token && !String(endpoint || '').startsWith('/auth/login')) {
+      // Only a rejection of the token this browser is signed in with right now ends the session.
+      // A late answer to a request made with an older token (e.g. unlinking the previous session's
+      // notifications while signing in) must not sign out the account that just signed in.
+      if (
+        response.status === 401 &&
+        token &&
+        getAuthToken() === token &&
+        !String(endpoint || '').startsWith('/auth/login')
+      ) {
         window.dispatchEvent(new CustomEvent('auditoria_session_expired'));
       }
       const errorMsg = data.message || data.error || `HTTP error ${response.status}`;

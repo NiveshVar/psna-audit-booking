@@ -374,7 +374,8 @@ const changePassword = async (req, res) => {
 
     const isMatch = await bcrypt.compare(currentPassword, userRes.rows[0].password_hash);
     if (!isMatch) {
-      return res.status(401).json({
+      // 400, not 401: a mistyped current password must not end the signed-in session
+      return res.status(400).json({
         success: false,
         message: 'Current password is incorrect.',
       });
